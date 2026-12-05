@@ -1,18 +1,23 @@
 import { type Character, type DesktopBridge, type Phase, type Pose } from './model';
-import { loadCompanionFrame, drawCompanionFrame, hitCompanion, type CompanionFrame } from './companion-renderer';
-import { loadOutfitEffects } from './outfit-effects';
+import { loadCompanionFrame, drawCompanionFrame, sampleAlpha, motionDuration, type Bounds, type CompanionFrame } from './companion-renderer';
+
+const dissolveMs = 125;
 
 export class Stage {
   private context: CanvasRenderingContext2D;
   private outfit?: string | null;
   private frame?: CompanionFrame;
+  private outgoing?: { frame: CompanionFrame; elapsed: number; bounds: Bounds; opacity: number };
   private animationTimer?: number;
   private motion = matchMedia('(prefers-reduced-motion: reduce)');
   private started = 0;
   private character?: Character;
   private phase: Phase = 'idle';
+  private petting = false;
   private petTimer?: number;
+  private pointer?: { x: number; y: number };
   private generation = 0;
+  private paintedGeneration = 0;
   private bounds = { x: 0, y: 0, width: 0, height: 0 };
   private drag?: { id: number; x: number; y: number; moved: boolean };
   private ignoring?: boolean;
@@ -42,6 +47,7 @@ export class Stage {
       window.addEventListener(
         'blur',
         () => {
+          this.pointer = undefined;
           if (!this.drag) this.setIgnore(true);
         },
         options,
@@ -51,52 +57,62 @@ export class Stage {
 
   select(character: Character, outfit?: string | null): void {
     clearTimeout(this.petTimer);
-    this.petTimer = undefined;
+    this.petting = false;
     this.character = character;
     this.outfit = outfit;
     this.refresh();
   }
 
   state(phase: Phase): void {
+    const changed = this.phase !== phase;
     this.phase = phase;
     this.canvas.dataset.phase = phase;
-    this.refresh();
+    if (changed && !this.petting) this.refresh();
   }
 
   pet(): void {
     if (!this.character) return;
     clearTimeout(this.petTimer);
-    this.petTimer = window.setTimeout(() => {
-      this.petTimer = undefined;
-      this.refresh();
-    }, 1250);
+    this.petting = true;
     this.refresh();
   }
 
   private refresh(): void {
     if (!this.character) return;
     const generation = ++this.generation;
-    const pose: Pose = this.petTimer === undefined ? this.phase : 'pet';
+    const pose: Pose = this.petting ? 'pet' : this.phase;
     const character = this.character;
     this.canvas.dataset.ready = 'false';
     void loadCompanionFrame(character, pose, this.outfit).then(
       (frame) => {
         if (generation !== this.generation) return;
+        const now = performance.now();
+        this.outgoing = this.frame && this.frame.sprite !== frame.sprite && !this.motion.matches
+          ? { frame: this.frame, elapsed: now - this.started, bounds: this.bounds, opacity: 1 }
+          : undefined;
         this.frame = frame;
-        this.started = performance.now();
+        this.paintedGeneration = generation;
+        this.started = now;
         this.canvas.dataset.character = character.id;
         this.canvas.setAttribute('aria-label', `${character.name} · ${character.nameEn}`);
         this.canvas.dataset.pose = pose;
         if (frame.outfit) this.canvas.dataset.outfit = frame.outfit;
         else delete this.canvas.dataset.outfit;
         this.repaint();
-        this.canvas.dataset.ready = 'true';
-        if (frame.outfit) void loadOutfitEffects().then(() => {
-          if (generation === this.generation) this.repaint();
-        });
+        if (pose === 'pet') {
+          this.petTimer = window.setTimeout(() => {
+            this.petting = false;
+            this.refresh();
+          }, 1250);
+        }
       },
       () => {
-        if (generation === this.generation) this.onError();
+        if (generation !== this.generation) return;
+        this.onError();
+        if (pose === 'pet') {
+          this.petting = false;
+          this.refresh();
+        }
       },
     );
   }
@@ -106,7 +122,7 @@ export class Stage {
     this.animationTimer = undefined;
     if (document.hidden) return;
     this.paint();
-    if (this.frame?.outfit && !this.motion.matches) {
+    if (this.frame && !this.motion.matches && performance.now() - this.started < motionDuration[this.frame.pose]) {
       this.animationTimer = window.setTimeout(this.repaint, 1000 / 24);
     }
   };
@@ -123,18 +139,35 @@ export class Stage {
     }
     this.context.setTransform(width / w, 0, 0, height / h, 0, 0);
     this.context.clearRect(0, 0, w, h);
-    // Reserve space around a dressed companion for accents and vertical movement.
-    const side = frame.outfit ? Math.min(20, w * 0.12) : 4;
-    const floor = frame.outfit ? 6 : 4;
-    const bodyHeight = Math.min(214, h - floor - (frame.outfit ? 8 : 4));
-    const viewport = { x: side, y: h - floor - bodyHeight, width: Math.max(1, w - 2 * side), height: Math.max(1, bodyHeight) };
-    this.bounds = drawCompanionFrame(this.context, frame, viewport, performance.now() - this.started, this.motion.matches);
+    const viewport = { x: 4, y: 4, width: Math.max(1, w - 8), height: Math.max(1, h - 8) };
+    const elapsed = performance.now() - this.started;
+    const reduced = this.motion.matches;
+    if (reduced || elapsed >= dissolveMs) this.outgoing = undefined;
+    if (this.outgoing) {
+      this.outgoing.opacity = 1 - elapsed / dissolveMs;
+      this.context.globalAlpha = this.outgoing.opacity;
+      this.outgoing.bounds = drawCompanionFrame(this.context, this.outgoing.frame, viewport, this.outgoing.elapsed, reduced);
+      // Blend premultiplied colors without making overlapping opaque body parts translucent.
+      this.context.globalCompositeOperation = 'lighter';
+    }
+    this.context.globalAlpha = 1 - (this.outgoing?.opacity ?? 0);
+    this.bounds = drawCompanionFrame(this.context, frame, viewport, elapsed, reduced);
+    this.context.globalAlpha = 1;
+    this.context.globalCompositeOperation = 'source-over';
+    if (!this.outgoing && this.generation === this.paintedGeneration && this.canvas.dataset.ready !== 'true') {
+      this.canvas.dataset.ready = 'true';
+    }
+    if (this.pointer && !this.drag) this.setIgnore(!this.hit(this.pointer.x, this.pointer.y));
   }
 
   hit(clientX: number, clientY: number): boolean {
     if (!this.frame) return false;
     const rect = this.canvas.getBoundingClientRect();
-    return hitCompanion(this.frame, this.bounds, clientX - rect.left, clientY - rect.top);
+    const x = clientX - rect.left, y = clientY - rect.top;
+    const old = this.outgoing;
+    const alpha = sampleAlpha(this.frame, this.bounds, x, y);
+    const blended = old ? alpha * (1 - old.opacity) + sampleAlpha(old.frame, old.bounds, x, y) * old.opacity : alpha;
+    return blended > 20;
   }
 
   private setIgnore(value: boolean): void {
@@ -144,6 +177,7 @@ export class Stage {
   }
 
   private passThrough = (e: MouseEvent): void => {
+    this.pointer = { x: e.clientX, y: e.clientY };
     this.setIgnore(!this.drag && !this.hit(e.clientX, e.clientY));
   };
 

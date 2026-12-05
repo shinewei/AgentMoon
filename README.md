@@ -19,6 +19,12 @@ The Chinese name, *Tongyue* (同月), means “the same moon.” It comes from a
 
 [See outfits 01–05](docs/media/wardrobe-01-05.webp) · [See outfits 06–10](docs/media/wardrobe-06-10.webp)
 
+## Watch your companion work
+
+Every outfit has six illustrations of the character. The companion leans over a notebook while working, looks into the distance while waiting, celebrates a finished task, and slumps after a failure. Click the character for a brief greeting. With reduced motion enabled, each state keeps its own pose.
+
+![Wangshu and Xingye in outfit 01, shown at rest, working, waiting, celebrating, after a failure and when clicked](docs/media/outfit-01-poses.webp)
+
 ## Give your companion a task
 
 Right-click the character to try the built-in image organizer. It sorts a sample inbox and pauses when two images have the same name. Choose **keep both** to save the incoming image as `moonrise (2).png`, or **skip** to leave it in the inbox. Each run keeps its files and results in a separate folder under `~/.agentmoon/demo-runs/`.

@@ -1,10 +1,10 @@
 # 制作自己的桌宠角色
 
-望舒以月为记，星野以星为记。两个角色各有十套透明服装，默认穿 01「星帆月汐」。每套服装由一幅全身立绘配合画布动效呈现。桌面版和网页版共用服装与角色素材。[01–05 选款图](media/wardrobe-01-05.webp) · [06–10 选款图](media/wardrobe-06-10.webp)
+望舒以月为记，星野以星为记。两个角色各有十套透明服装，默认穿 01「星帆月汐」。每套都有待机、工作、等待、完成、失败和轻点互动六张全身立绘。桌面版和网页版共用服装与角色素材。[01–05 选款图](media/wardrobe-01-05.webp) · [06–10 选款图](media/wardrobe-06-10.webp)
 
 ## 内置角色的服装
 
-立绘位于 `public/characters/skins/<编号>/<角色 ID>.webp`。编号是 `01` 至 `10`，`wangshu` 为望舒，`xingye` 为星野。同一编号对应一对服装。动效叠加在当前立绘上，切换任务状态时会继续穿着所选服装。[外部程序触发动效](integration.md)
+编号从 `01` 到 `10`，每个编号含望舒（`wangshu`）与星野（`xingye`）的配套服装。待机原画位于 `public/characters/skins/<编号>/<角色 ID>.webp`，其余五张位于 `public/characters/skins/<编号>/<角色 ID>/<姿态>.webp`。例如，望舒换上 03 后，等待时加载 `characters/skins/03/wangshu/waiting.webp`。请将每张图放在同一比例的透明方形画布上，以站立时的脚底和头部尺寸为基准，保留弯腰或低头后的身高变化。[默认服装六姿态对照](media/outfit-01-poses.webp) · [外部程序触发动效](integration.md)
 
 自定义角色仍可提供完整的六张姿态图。下面以这种方式说明如何把一只猫、一只幻想生物或一盏灯做成伙伴。[六姿态素材示例](../public/characters/pose-sheet.png)
 
@@ -30,4 +30,4 @@
 
 ## 素材署名
 
-望舒与星野的 PNG 立绘、头像和动作对照图由 Codex 为 AgentMoon 生成。贡献者对这些作品持有的权利按 CC BY 4.0 授权，署名 AgentMoon contributors。首版 SVG 与绘制脚本使用 MIT 许可证。新增角色应填写其素材实际采用的许可证。[角色素材许可](../public/characters/LICENSE.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [首版绘制脚本](../public/characters/source/draw.py)
+望舒与星野的立绘、头像、服装和配套姿态由 Codex 为 AgentMoon 生成。贡献者对这些作品持有的权利按 CC BY 4.0 授权，署名 AgentMoon contributors。首版 SVG 与绘制脚本使用 MIT 许可证。新增角色应填写其素材实际采用的许可证。[角色素材许可](../public/characters/LICENSE.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [首版绘制脚本](../public/characters/source/draw.py)

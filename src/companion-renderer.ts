@@ -1,5 +1,4 @@
 import { assetUrl, hasWardrobe, isOutfit, type Character, type OutfitId, type Pose } from './model';
-import { paintOutfitEffects } from './outfit-effects';
 
 interface Sprite {
   image: HTMLImageElement;
@@ -69,7 +68,8 @@ function loadSprite(path: string): Promise<Sprite> {
 export async function loadCompanionFrame(character: Character, pose: Pose, outfit?: string | null): Promise<CompanionFrame> {
   if (hasWardrobe(character.id) && isOutfit(outfit)) {
     try {
-      const sprite = await loadSprite(`characters/skins/${outfit}/${character.id}.webp`);
+      const base = `characters/skins/${outfit}/${character.id}`;
+      const sprite = await loadSprite(pose === 'idle' ? `${base}.webp` : `${base}/${pose}.webp`);
       return { sprite, pose, outfit };
     } catch {
       // A missing outfit should still show the requested character in its catalog pose.
@@ -78,44 +78,60 @@ export async function loadCompanionFrame(character: Character, pose: Pose, outfi
   return { sprite: await loadSprite(character.poses[pose]), pose };
 }
 
-const phaseMotion = {
-  idle: { period: 4.2, lift: 0.005, sway: 0.002 },
-  working: { period: 1.4, lift: 0.011, sway: 0.004 },
-  waiting: { period: 4.8, lift: 0.002, sway: 0 },
-  completed: { period: 2.4, lift: 0.021, sway: 0.003 },
-  failed: { period: 4, lift: -0.008, sway: 0.006 },
-  pet: { period: 0.55, lift: 0.027, sway: 0.006 },
-} satisfies Record<Pose, { period: number; lift: number; sway: number }>;
+export const motionDuration: Record<Pose, number> = {
+  idle: Infinity, working: 760, waiting: 640, completed: 620, failed: 680, pet: 900,
+};
 
-/** Fit the original artwork to a bottom-centered viewport. Return its exact painted bounds. */
+function moveBody(box: Bounds, pose: Pose, elapsedMs: number): void {
+  const progress = elapsedMs / motionDuration[pose];
+  if (progress >= 1) return;
+  const pulse = Math.sin(Math.PI * progress) ** 2;
+  const doublePulse = Math.sin(2 * Math.PI * progress) ** 2;
+  let stretch = 0;
+  switch (pose) {
+    case 'idle': stretch = 0.005 * Math.sin(Math.PI * elapsedMs / 3800) ** 2; break;
+    case 'working': stretch = -0.017 * doublePulse; break;
+    case 'waiting': box.x += box.height * 0.012 * pulse; break;
+    case 'completed': box.y -= box.height * 0.027 * pulse; break;
+    case 'failed': stretch = -0.032 * pulse; break;
+    case 'pet':
+      box.x += box.height * 0.013 * Math.sin(4 * Math.PI * progress) * pulse;
+      stretch = 0.009 * doublePulse;
+      break;
+  }
+  const growth = box.height * stretch;
+  box.y -= growth;
+  box.height += growth;
+}
+
 export function drawCompanionFrame(
   ctx: CanvasRenderingContext2D, frame: CompanionFrame, viewport: Bounds, elapsedMs: number, reducedMotion: boolean,
 ): Bounds {
   const { sprite, outfit, pose } = frame;
-  const scale = Math.min(viewport.width / sprite.width, viewport.height / sprite.height);
-  const width = sprite.width * scale;
-  const height = sprite.height * scale;
-  const motion = phaseMotion[pose];
-  const angle = 2 * Math.PI * elapsedMs / (1000 * motion.period);
-  const moving = !!outfit && !reducedMotion;
-  const lift = moving ? (1 - Math.cos(angle)) / 2 * motion.lift * height : 0;
-  const sway = moving ? Math.sin(angle) * motion.sway * height : 0;
+  // Wardrobe art shares a registration canvas. Keep feet, torso and head at their authored
+  // positions even when a crouch shortens the silhouette or a raised hand widens it.
+  const sourceHeight = outfit ? sprite.image.naturalHeight : sprite.height;
+  const center = outfit ? sprite.image.naturalWidth / 2 : sprite.x + sprite.width / 2;
+  const extent = Math.max(center - sprite.x, sprite.x + sprite.width - center);
+  const scale = Math.min(viewport.height / sourceHeight, viewport.width / (2 * extent));
+  const bottom = outfit ? sprite.image.naturalHeight : sprite.y + sprite.height;
   const bounds = {
-    x: viewport.x + (viewport.width - width) / 2 + sway,
-    y: viewport.y + viewport.height - height - lift,
-    width, height,
+    x: viewport.x + viewport.width / 2 + (sprite.x - center) * scale,
+    y: viewport.y + viewport.height - (bottom - sprite.y) * scale,
+    width: sprite.width * scale,
+    height: sprite.height * scale,
   };
+  if (!reducedMotion) moveBody(bounds, pose, elapsedMs);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(sprite.image, sprite.x, sprite.y, sprite.width, sprite.height, bounds.x, bounds.y, width, height);
-  if (outfit) paintOutfitEffects(ctx, outfit, pose, bounds, elapsedMs, reducedMotion);
+  ctx.drawImage(sprite.image, sprite.x, sprite.y, sprite.width, sprite.height, bounds.x, bounds.y, bounds.width, bounds.height);
   return bounds;
 }
 
-export function hitCompanion(frame: CompanionFrame, bounds: Bounds, x: number, y: number): boolean {
+export function sampleAlpha(frame: CompanionFrame, bounds: Bounds, x: number, y: number): number {
   const u = (x - bounds.x) / bounds.width, v = (y - bounds.y) / bounds.height;
-  if (!(u >= 0 && u < 1 && v >= 0 && v < 1)) return false;
+  if (!(u >= 0 && u < 1 && v >= 0 && v < 1)) return 0;
   const s = frame.sprite;
   const column = s.x + Math.floor(u * s.width), row = s.y + Math.floor(v * s.height);
-  return s.alpha[row * s.image.naturalWidth + column] > 20;
+  return s.alpha[row * s.image.naturalWidth + column];
 }

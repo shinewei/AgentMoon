@@ -7,29 +7,43 @@ const assets = new URL('../public/', import.meta.url);
 const characters = JSON.parse(await readFile(new URL('characters/index.json', assets), 'utf8'));
 const required = ['idle', 'working', 'waiting', 'completed', 'failed', 'pet'];
 
-function losslessDimensions(bytes) {
+function transparentWebpDimensions(bytes) {
   assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
-  assert.equal(bytes.toString('ascii', 8, 16), 'WEBPVP8L');
+  assert.equal(bytes.readUInt32LE(4) + 8, bytes.length);
+  assert.equal(bytes.toString('ascii', 8, 12), 'WEBP');
+  if (bytes.toString('ascii', 12, 16) === 'VP8X') {
+    assert.ok(bytes[20] & 0x10, 'Transparent alpha channel');
+    return [bytes.readUIntLE(24, 3) + 1, bytes.readUIntLE(27, 3) + 1];
+  }
+  assert.equal(bytes.toString('ascii', 12, 16), 'VP8L');
   assert.equal(bytes[20], 0x2f);
   const bits = bytes.readUInt32LE(21);
   assert.equal((bits >>> 28) & 1, 1, 'Transparent alpha channel');
   return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
 }
 
-test('The ten wardrobe pairs contain full-size, distinct lossless illustrations and a ten-cell effects atlas', async () => {
+test('The ten wardrobe pairs each ship six different transparent pose images', async () => {
   const unique = new Set();
   for (let n = 1; n <= 10; n++) {
     const outfit = String(n).padStart(2, '0');
-    const dimension = n <= 5 ? 1024 : 1194;
     for (const character of ['xingye', 'wangshu']) {
-      const bytes = await readFile(new URL(`characters/skins/${outfit}/${character}.webp`, assets));
-      assert.deepEqual(losslessDimensions(bytes), [dimension, dimension]);
-      unique.add(createHash('sha256').update(bytes).digest('hex'));
+      for (const pose of required) {
+        const name = `${outfit}/${character}${pose === 'idle' ? '' : `/${pose}`}.webp`;
+        const bytes = await readFile(new URL(`characters/skins/${name}`, assets));
+        const [width, height] = transparentWebpDimensions(bytes);
+        assert.equal(width, height, `${name} uses a square registration frame`);
+        assert.ok(width >= 214, `${name} covers the desktop character at 1×`);
+        if (pose === 'idle') {
+          assert.equal(bytes.toString('ascii', 12, 16), 'VP8L', `${name} retains the lossless original`);
+          assert.equal(width, n <= 5 ? 1024 : 1194, `${name} retains its original dimensions`);
+        }
+        const hash = createHash('sha256').update(bytes).digest('hex');
+        assert.ok(!unique.has(hash), `${name} duplicates another pose`);
+        unique.add(hash);
+      }
     }
   }
-  assert.equal(unique.size, 20);
-  const atlas = await readFile(new URL('characters/skins/effects.webp', assets));
-  assert.deepEqual(losslessDimensions(atlas), [5 * 64, 2 * 64]);
+  assert.equal(unique.size, 120);
 });
 
 test('The two bundled companions have independent, attributed, local artwork for every pose', async () => {

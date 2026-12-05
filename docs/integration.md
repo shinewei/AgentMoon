@@ -39,22 +39,14 @@ Use `Content-Type: application/json` for POST. Invalid events are rejected, comp
 
 | State or gesture | What you see |
 | --- | --- |
-| `idle` | A gentle breathing motion when the app opens |
-| `working` | A quicker bob with the outfit’s animated motif |
-| `waiting` | The character settles and a pause symbol appears |
-| `completed` | A lift and a check mark |
-| `failed` | A dip and an exclamation mark |
-| `pet` | A brief bounce and a heart, then the current task phase |
+| `idle` | The character stands in the selected outfit. |
+| `working` | The character bends over a notebook to write. |
+| `waiting` | A hand goes up to the brow as the character looks out for an answer. |
+| `completed` | The character raises an arm in celebration. |
+| `failed` | The shoulders slump and the head drops. |
+| `pet` | The character cuddles a kitten, then returns to the current task pose. |
 
-The renderer picks the motif from the character’s outfit. A caller can use the same payload with all ten looks. Reduced-motion mode retains the static visual cues.
-
-| Outfit | Motif | Outfit | Motif |
-| --- | --- | --- | --- |
-| 01 星帆月汐 | Rolling surf | 06 深海拾光 | Rising pearl bubbles |
-| 02 青瓷流光 | Porcelain blossoms | 07 夜空邮差 | Gliding envelopes |
-| 03 钟楼守时 | Swinging clock dials | 08 蓝晶礼仪 | Turning blue crystals |
-| 04 极夜雪线 | Falling snow crystals | 09 沙洲织锦 | Flowing gold silk |
-| 05 墨竹星庭 | Drifting bamboo leaves | 10 月下工坊 | Spinning brass gears |
+All ten outfits for each character have a separate illustration for each row. The same event payload works with every outfit. Reduced-motion mode displays the corresponding still illustration. [See all six poses in the default outfit](media/outfit-01-poses.webp)
 
 ## Trigger a greeting from Windows PowerShell
 
