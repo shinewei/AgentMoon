@@ -17,8 +17,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx playwright install chromium
-      - run: xvfb-run -a npm run test:e2e
+      - name: Run Electron tests with the Linux sandbox
         if: runner.os == 'Linux'
+        run: |
+          node -e "require('electron')"
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          xvfb-run -a npm run test:e2e
       - run: npm run test:e2e
         if: runner.os == 'Windows'
       - run: npm run package
