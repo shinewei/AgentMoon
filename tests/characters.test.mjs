@@ -34,7 +34,7 @@ test('The ten wardrobe pairs each ship six different transparent pose images', a
         assert.equal(width, height, `${name} uses a square registration frame`);
         assert.ok(width >= 214, `${name} covers the desktop character at 1×`);
         if (pose === 'idle') {
-          assert.equal(bytes.toString('ascii', 12, 16), 'VP8L', `${name} retains the lossless original`);
+          assert.equal(bytes.toString('ascii', 12, 16), 'VP8L', `${name} uses lossless encoding for the idle illustration`);
           assert.equal(width, n <= 5 ? 1024 : 1194, `${name} retains its original dimensions`);
         }
         const hash = createHash('sha256').update(bytes).digest('hex');

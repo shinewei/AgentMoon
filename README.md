@@ -21,7 +21,7 @@ The Chinese name, *Tongyue* (同月), means “the same moon.” It comes from a
 
 ## Watch your companion work
 
-Every outfit has six illustrations of the character. The companion leans over a notebook while working, looks into the distance while waiting, celebrates a finished task, and slumps after a failure. Click the character for a brief greeting. With reduced motion enabled, each state keeps its own pose.
+Every outfit has six illustrations of the character. At rest, both companions stand with relaxed shoulders and their hands by their sides. The companion leans over a notebook while working, looks into the distance while waiting, celebrates a finished task, and slumps after a failure. Click the character for a brief greeting. With reduced motion enabled, each state keeps its own pose.
 
 ![Wangshu and Xingye in outfit 01, shown at rest, working, waiting, celebrating, after a failure and when clicked](docs/media/outfit-01-poses.webp)
 
