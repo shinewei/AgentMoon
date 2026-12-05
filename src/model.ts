@@ -9,6 +9,7 @@ export interface Character {
   description: string;
   author: string;
   license: string;
+  portrait?: string;
   poses: Record<Pose, string>;
 }
 export interface TaskState {
@@ -23,7 +24,9 @@ export interface DesktopBridge {
   demoDecide(choice: Choice): Promise<unknown>;
   onState(fn: (state: TaskState) => void): () => void;
   getState(): Promise<TaskState>;
-  openPanel(): void;
+  openMenu(): void;
+  onCharacter(fn: (id: string) => void): () => void;
+  setCharacter(id: string): void;
   hidePet(): void;
   showPet(): void;
   movePet(dx: number, dy: number): void;
@@ -36,9 +39,6 @@ declare global {
 }
 export interface Preferences {
   character: string;
-  position: number;
-  depth: number;
-  walk: boolean;
 }
 export const preferenceKey = 'agentmoon.companion.v1';
 export const clamp = (value: number, min: number, max: number) =>
@@ -52,15 +52,6 @@ export function loadPreferences(): Preferences {
   }
   return {
     character: typeof saved.character === 'string' ? saved.character : '',
-    position:
-      typeof saved.position === 'number' && Number.isFinite(saved.position)
-        ? clamp(saved.position, 0, 1)
-        : 0.51,
-    depth:
-      typeof saved.depth === 'number' && Number.isFinite(saved.depth)
-        ? clamp(saved.depth, 0.77, 0.94)
-        : 0.84,
-    walk: saved.walk === true,
   };
 }
 export function savePreferences(prefs: Preferences): void {
@@ -90,9 +81,9 @@ export async function loadCharacters(): Promise<Character[]> {
   return characters;
 }
 export const phaseLabels: Record<Phase, string> = {
-  idle: 'At rest',
-  working: 'Working',
-  waiting: 'Needs you',
-  completed: 'Complete',
-  failed: 'Failed',
+  idle: '休息中',
+  working: '工作中',
+  waiting: '等待确认',
+  completed: '已完成',
+  failed: '任务失败',
 };

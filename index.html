@@ -1,13 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#101019" />
-    <title>AgentMoon · 同月 | Companion studio</title>
+    <link rel="icon" href="data:," />
+    <title>同月 AgentMoon · 桌宠</title>
   </head>
   <body>
-    <main id="app"></main>
+    <main id="app" aria-label="同月桌宠">
+      <div id="pet-surface">
+        <canvas
+          id="stage"
+          data-testid="stage"
+          tabindex="0"
+          role="button"
+          aria-haspopup="menu"
+          aria-label="桌宠"
+          aria-description="单击或按空格摸摸，拖动或按方向键移动，右键或 Shift+F10 打开菜单。"
+        ></canvas>
+        <span id="pet-status" data-testid="task-phase" role="status" hidden></span>
+      </div>
+    </main>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

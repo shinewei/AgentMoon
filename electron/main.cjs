@@ -1,32 +1,28 @@
 const { app, BrowserWindow, ipcMain, Menu, nativeImage, protocol, screen, session, Tray } = require('electron')
-const { access } = require('node:fs/promises')
+const { access, readFile } = require('node:fs/promises')
 const path = require('node:path')
 const { dataDirectory, prepareDataDirectory } = require('./connection.mjs')
 const { TaskRuntime } = require('./runtime.mjs')
 const { startService } = require('./service.mjs')
-const { panelURL, petURL, serveAsset, trustedFrame } = require('./renderer.cjs')
+const { petURL, serveAsset, trustedFrame } = require('./renderer.cjs')
 const { size, readPosition, restorePosition, savePosition } = require('./placement.cjs')
 
 app.enableSandbox()
 protocol.registerSchemesAsPrivileged([{ scheme: 'agentmoon', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 const dataDir = dataDirectory()
 const dist = path.resolve(__dirname, '../dist')
-let panel, pet, tray, runtime, service, startup
+let pet, tray, menu, runtime, service, startup
+const companions = []
+let selectedCharacter
 let saveTimer, cursorTimer, petPosition
 let ignoreMouse = false
 let closing = false
 let cleaned = false
 let exitCode = 0
 
-function showPanel() {
-  if (!panel || panel.isDestroyed() || closing) return
-  if (panel.isMinimized()) panel.restore()
-  panel.show()
-  panel.focus()
-}
-
 function showPet() {
   if (!pet || pet.isDestroyed() || closing) return
+  if (pet.isMinimized()) pet.restore()
   pet.showInactive()
   setIgnoreMouse(ignoreMouse)
 }
@@ -79,9 +75,21 @@ function movePet(dx, dy) {
   pet.setPosition(x, y, false)
 }
 
+function sendToPet(channel, value) {
+  if (!closing && pet && !pet.isDestroyed() && pet.webContents.getURL().split('#')[0] === petURL) {
+    pet.webContents.send(channel, value)
+  }
+}
+
+function setCharacter(id) {
+  if (selectedCharacter === id || !companions.some(companion => companion.id === id)) return
+  selectedCharacter = id
+  updateMenu()
+}
+
 function bindIPC() {
-  function authorized(event, petOnly = false) {
-    return !closing && (trustedFrame(event, pet, petURL) || (!petOnly && trustedFrame(event, panel, panelURL)))
+  function authorized(event) {
+    return !closing && trustedFrame(event, pet, petURL)
   }
   for (const [channel, length, call] of [
     ['moon:get-state', 0, () => runtime.getState()],
@@ -93,35 +101,68 @@ function bindIPC() {
       return call(...args)
     })
   }
-  for (const [channel, length, petOnly, call] of [
-    ['moon:open-panel', 0, false, showPanel], ['moon:hide-pet', 0, false, () => pet.hide()],
-    ['moon:show-pet', 0, false, showPet], ['moon:move-pet', 2, true, movePet],
-    ['moon:ignore-mouse', 1, true, setIgnoreMouse],
+  for (const [channel, length, call] of [
+    ['moon:open-menu', 0, () => menu.popup({ window: pet })], ['moon:set-character', 1, setCharacter],
+    ['moon:hide-pet', 0, () => pet.hide()], ['moon:show-pet', 0, showPet],
+    ['moon:move-pet', 2, movePet], ['moon:ignore-mouse', 1, setIgnoreMouse],
   ]) {
     ipcMain.on(channel, (event, ...args) => {
-      if (args.length === length && authorized(event, petOnly)) call(...args)
+      if (args.length === length && authorized(event)) call(...args)
     })
   }
   runtime.subscribe(state => {
-    for (const [window, url] of [[pet, petURL], [panel, panelURL]]) {
-      if (window && !window.isDestroyed() && window.webContents.getURL().split('#')[0] === url) {
-        window.webContents.send('moon:state', state)
-      }
-    }
+    sendToPet('moon:state', state)
+    updateMenu(state)
   })
 }
 
+function updateMenu(state = runtime.getState()) {
+  if (closing || !menu) return
+  const waiting = state.phase === 'waiting' && state.source === 'demo'
+  menu.getMenuItemById('start-demo').enabled = state.phase !== 'working' && state.phase !== 'waiting'
+  menu.getMenuItemById('decide-rename').enabled = waiting
+  menu.getMenuItemById('decide-skip').enabled = waiting
+  menu.getMenuItemById('show-pet').enabled = !pet.isVisible()
+  menu.getMenuItemById('hide-pet').enabled = pet.isVisible()
+  for (const { id } of companions) {
+    const item = menu.getMenuItemById(`character-${id}`)
+    item.enabled = selectedCharacter !== undefined
+    if (id === selectedCharacter) item.checked = true
+  }
+  // Linux tray implementations need the menu reattached after item changes.
+  if (process.platform === 'linux') tray?.setContextMenu(menu)
+}
+
+function demoAction(run) {
+  return () => {
+    if (closing) return
+    run().catch(error => {
+      if (!closing) console.warn(`Demo action failed: ${error.message}`)
+    })
+  }
+}
+
 function createTray() {
+  menu = Menu.buildFromTemplate([
+    { label: '切换伙伴', submenu: companions.map(({ id, name }) => ({
+      id: `character-${id}`, label: name, type: 'radio', click: () => sendToPet('moon:character', id),
+    })) },
+    { id: 'show-pet', label: '显示桌宠', click: showPet },
+    { id: 'hide-pet', label: '隐藏桌宠', click: () => pet.hide() },
+    { type: 'separator' },
+    { id: 'start-demo', label: '开始图片整理演示', click: demoAction(() => runtime.demoStart()) },
+    { id: 'decide-rename', label: '重命名并保留两张图片', click: demoAction(() => runtime.demoDecide('rename')) },
+    { id: 'decide-skip', label: '跳过重复图片', click: demoAction(() => runtime.demoDecide('skip')) },
+    { type: 'separator' },
+    { id: 'quit', label: '退出 AgentMoon', click: () => app.quit() },
+  ])
+  updateMenu()
   try {
     const icon = nativeImage.createFromPath(path.join(__dirname, 'tray.png')).resize({ width: 22, height: 22 })
     tray = new Tray(icon)
-    tray.setToolTip('AgentMoon · Companion studio')
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open control panel', click: showPanel }, { label: 'Show companion', click: showPet },
-      { label: 'Hide companion', click: () => pet.hide() }, { type: 'separator' },
-      { label: 'Quit AgentMoon', click: () => app.quit() },
-    ]))
-    tray.on('click', showPanel)
+    tray.setToolTip('AgentMoon · 桌宠')
+    tray.setContextMenu(menu)
+    tray.on('click', showPet)
   } catch (error) {
     tray?.destroy()
     tray = undefined
@@ -133,6 +174,15 @@ async function launch() {
   await app.whenReady()
   if (closing) return
   await access(path.join(dist, 'index.html')).catch(() => { throw new Error('Build the frontend with npm run build before launching AgentMoon.') })
+  const catalog = JSON.parse(await readFile(path.join(dist, 'characters', 'index.json'), 'utf8'))
+  const ids = new Set()
+  for (const entry of catalog) {
+    if (typeof entry?.id !== 'string' || !entry.id.trim() || ids.has(entry.id) ||
+        typeof entry.name !== 'string' || !entry.name.trim()) continue
+    ids.add(entry.id)
+    companions.push({ id: entry.id, name: entry.name })
+  }
+  if (!companions.length) throw new Error('No bundled companions found.')
   runtime = new TaskRuntime({ dataDir })
   service = await startService(runtime, dataDir)
   if (closing) return
@@ -145,12 +195,6 @@ async function launch() {
     preload: path.join(__dirname, 'preload.cjs'), session: ui, sandbox: true, contextIsolation: true,
     nodeIntegration: false, webSecurity: true, webviewTag: false, navigateOnDragDrop: false,
   }
-  const area = screen.getPrimaryDisplay().workArea
-  panel = new BrowserWindow({
-    title: 'AgentMoon · Companion studio', width: Math.min(1160, area.width), height: Math.min(800, area.height),
-    minWidth: Math.min(720, area.width), minHeight: Math.min(540, area.height), show: false,
-    autoHideMenuBar: true, backgroundColor: '#101019', webPreferences,
-  })
   petPosition = restorePosition(screen, readPosition(dataDir))
   pet = new BrowserWindow({
     title: 'AgentMoon · Companion', ...size, ...petPosition,
@@ -158,8 +202,10 @@ async function launch() {
     frame: false, hasShadow: false, alwaysOnTop: true, skipTaskbar: true, resizable: false,
     fullscreenable: false, maximizable: false, webPreferences,
   })
+  if (process.platform !== 'darwin') pet.setMenu(null)
   pet.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-  pet.on('hide', () => clearInterval(cursorTimer))
+  pet.on('show', () => updateMenu())
+  pet.on('hide', () => { clearInterval(cursorTimer); updateMenu() })
   pet.on('move', () => { clearTimeout(saveTimer); saveTimer = setTimeout(persistPosition, 250) })
   function adjustForDisplays() {
     if (closing || pet.isDestroyed()) return
@@ -168,40 +214,38 @@ async function launch() {
   }
   screen.on('display-removed', adjustForDisplays)
   screen.on('display-metrics-changed', adjustForDisplays)
-  for (const window of [panel, pet]) {
-    const web = window.webContents
-    web.setWindowOpenHandler(() => ({ action: 'deny' }))
-    web.on('will-navigate', event => event.preventDefault())
-    web.on('will-frame-navigate', event => event.preventDefault())
-    web.on('will-attach-webview', event => event.preventDefault())
-    web.on('render-process-gone', (_event, details) => {
-      if (!closing) { console.error(`AgentMoon renderer exited: ${details.reason}`); exitCode = 1; app.quit() }
-    })
-  }
-  panel.on('close', event => {
-    if (closing) return
-    event.preventDefault()
-    if (tray) panel.hide()
-    else app.quit()
+  const web = pet.webContents
+  web.setWindowOpenHandler(() => ({ action: 'deny' }))
+  web.on('will-navigate', event => event.preventDefault())
+  web.on('will-frame-navigate', event => event.preventDefault())
+  web.on('will-attach-webview', event => event.preventDefault())
+  web.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) {
+      selectedCharacter = undefined
+      updateMenu()
+    }
+  })
+  web.on('render-process-gone', (_event, details) => {
+    if (!closing) { console.error(`AgentMoon renderer exited: ${details.reason}`); exitCode = 1; app.quit() }
   })
   pet.on('close', event => {
     if (closing) return
     event.preventDefault()
-    pet.hide()
-    if (!tray) showPanel()
+    if (tray) pet.hide()
+    else app.quit()
   })
   bindIPC()
   createTray()
-  await Promise.all([panel.loadURL(panelURL), pet.loadURL(petURL)])
-  if (!closing) { showPet(); showPanel() }
+  await pet.loadURL(petURL)
+  showPet()
 }
 
 function ownInstance() {
   prepareDataDirectory(dataDir)
   app.setPath('userData', dataDir)
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
-  app.on('second-instance', showPanel)
-  app.on('activate', showPanel)
+  app.on('second-instance', showPet)
+  app.on('activate', showPet)
   app.on('before-quit', event => {
     if (cleaned) return
     event.preventDefault()

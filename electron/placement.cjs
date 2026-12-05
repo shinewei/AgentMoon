@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto')
 const { readFileSync, writeFileSync, renameSync, unlinkSync } = require('node:fs')
 const path = require('node:path')
 
-const size = { width: 200, height: 220 }
+const size = { width: 230, height: 282 }
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n))
 
 function restorePosition(screen, point) {

@@ -20,5 +20,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Scope: this notice covers the original Wangshu and Xingye sprite artwork,
-its illustration source and its pose-sheet preview in this directory.
+Scope: this MIT notice covers the original v0.1.0 vector illustrations and
+Python drawing source. The v0.1.1 PNG artwork of Wangshu and Xingye,
+their portraits and the pose-sheet preview were generated with Codex for
+AgentMoon. To the extent that the contributors hold rights in these images,
+they license them under Creative Commons Attribution 4.0 International.
+Credit: AgentMoon contributors. https://creativecommons.org/licenses/by/4.0/

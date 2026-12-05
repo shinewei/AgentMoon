@@ -1,8 +1,8 @@
 const { readFile } = require('node:fs/promises')
 const path = require('node:path')
 
-const panelURL = 'agentmoon://studio/index.html'
-const petURL = `${panelURL}?desktop=1`
+// Keep the original origin so installed pets retain their localStorage preferences.
+const petURL = 'agentmoon://studio/index.html?desktop=1'
 const contentTypes = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.png': 'image/png', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp',
@@ -36,4 +36,4 @@ function trustedFrame(event, window, expectedURL) {
   return event.senderFrame.url.split('#')[0] === expectedURL
 }
 
-module.exports = { panelURL, petURL, serveAsset, trustedFrame }
+module.exports = { petURL, serveAsset, trustedFrame }

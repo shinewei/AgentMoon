@@ -10,7 +10,7 @@ npm run agent -- event first-run working "Saving the summary"
 npm run agent -- event first-run completed "Summary saved" "summary.md"
 ```
 
-Use a **fresh task ID** for each run. A task starts with `working`, can switch between `working` and `waiting`, and ends with `completed` or `failed`. One active task owns the companion at a time. When an external agent enters `waiting`, approve it in that agent’s own interface, then publish the next state. The sample image organizer has its own decision buttons in AgentMoon.
+Use a **fresh task ID** for each run. A task starts with `working`, can switch between `working` and `waiting`, and ends with `completed` or `failed`. One active task owns the companion at a time. When an external agent enters `waiting`, approve it in that agent’s own interface, then publish the next state. For the built-in image organizer, right-click the pet or its tray icon to choose how to handle a duplicate.
 
 ## HTTP interface
 
@@ -31,8 +31,8 @@ await sendEvent({ taskId, phase: 'working', message: 'Rendering the preview' });
 await sendEvent({ taskId, phase: 'completed', message: 'Preview ready' });
 ```
 
-Use `Content-Type: application/json` for POST. Invalid events are rejected, competing tasks receive HTTP 409, and missing or invalid credentials receive HTTP 401. The companion shows artifact names as text. Your application owns its files and its approval flow.
+Use `Content-Type: application/json` for POST. Invalid events are rejected, competing tasks receive HTTP 409, and missing or invalid credentials receive HTTP 401. The pet changes pose with the task phase. The API and CLI expose the reported artifact names. Your application owns its files and its approval flow.
 
 ## 本机示例在哪里写文件？
 
-桌面图片整理示例会在数据目录的 `demo-runs` 下为本次运行创建独立目录，其中包括收件箱及整理结果。准备阶段会放入同名但内容不同的样例图片，方便验证跳过和重命名。网页端在内存中模拟相同的选择。
+桌面图片整理示例会在数据目录的 `demo-runs` 下为本次运行创建独立目录，其中包括收件箱及整理结果。准备阶段会放入同名但内容不同的样例图片，方便验证跳过和重命名。网页试玩可预览任务姿态，实际文件整理在 Windows 桌宠中运行。

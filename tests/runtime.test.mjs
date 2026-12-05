@@ -195,28 +195,37 @@ test('native pet coordinates persist across sessions and fit a changed display l
   const point = { x: 3000, y: -180 }
   placement.savePosition(dir, point)
   assert.deepEqual(placement.restorePosition(screen, placement.readPosition(dir)), point)
-  assert.deepEqual(placement.restorePosition(screen, { x: -900, y: 19000 }), { x: 2560, y: 404 })
-  assert.deepEqual(placement.restorePosition(screen, { x: 'invalid', y: 8 }), { x: 3616, y: 380 })
+  const bottom = primary.workArea.y + primary.workArea.height - placement.size.height
+  const right = primary.workArea.x + primary.workArea.width - placement.size.width
+  assert.deepEqual(placement.restorePosition(screen, { x: -900, y: 19000 }), { x: primary.workArea.x, y: bottom })
+  assert.deepEqual(placement.restorePosition(screen, { x: 'invalid', y: 8 }), { x: right - 24, y: bottom - 24 })
 })
 
 test('the protocol serves bundled assets and IPC trusts only the expected main frame and window', async () => {
-  const { panelURL, petURL, serveAsset, trustedFrame } = renderer
+  const { petURL, serveAsset, trustedFrame } = renderer
   const mainFrame = { url: petURL }
   const webContents = { mainFrame }
   const window = { isDestroyed: () => false, webContents }
   const event = { senderFrame: mainFrame, sender: webContents }
   assert.equal(trustedFrame(event, window, petURL), true)
-  assert.equal(trustedFrame(event, window, panelURL), false)
+  assert.equal(trustedFrame({ ...event, sender: { mainFrame } }, window, petURL), false)
   assert.equal(trustedFrame({ ...event, senderFrame: { url: petURL } }, window, petURL), false)
-  assert.equal(trustedFrame({ ...event, sender: {} }, window, petURL), false)
-  mainFrame.url = 'https://example.invalid/index.html?desktop=1'
-  assert.equal(trustedFrame(event, window, petURL), false)
+  assert.equal(trustedFrame(event, { ...window, isDestroyed: () => true }, petURL), false)
+  for (const url of [new URL('/untrusted.html', petURL).href, new URL('/index.html', petURL).href, 'https://example.invalid/index.html']) {
+    mainFrame.url = url
+    assert.equal(trustedFrame(event, window, petURL), false)
+  }
   const samples = join(repo, 'electron/samples')
-  const asset = url => serveAsset(samples, new Request(url))
-  const picture = await asset('agentmoon://studio/moonrise.png')
+  const asset = (resource, options) => serveAsset(samples, new Request(new URL(resource, petURL), options))
+  const picture = await asset('/moonrise.png')
+  assert.equal(picture.status, 200)
   assert.equal(picture.headers.get('content-type'), 'image/png')
+  assert.equal(picture.headers.get('x-content-type-options'), 'nosniff')
+  assert.match(picture.headers.get('content-security-policy'), /frame-src 'none'/)
   assert.deepEqual(Buffer.from(await picture.arrayBuffer()), await sample('moonrise.png'))
-  for (const url of ['agentmoon://studio/%2e%2e%2ftray.png', 'agentmoon://studio/%5c..%5ctra y.png',
-    'agentmoon://studio/.credentials', 'agentmoon://studio/unknown.png', 'agentmoon://studio/x.mjs']) assert.equal((await asset(url)).status, 404)
+  for (const resource of ['/%2e%2e%2ftray.png', '/%5c..%5ctra y.png', '/.credentials', '/unknown.png', '/x.mjs']) {
+    assert.equal((await asset(resource)).status, 404)
+  }
   assert.equal((await asset('agentmoon://other/moonrise.png')).status, 403)
+  assert.equal((await asset('/moonrise.png', { method: 'POST' })).status, 403)
 })

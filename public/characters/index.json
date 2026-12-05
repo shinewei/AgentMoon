@@ -1,36 +1,38 @@
 [
   {
     "id": "wangshu",
+    "portrait": "characters/wangshu/portrait.png",
     "name": "望舒",
     "nameEn": "Wangshu",
     "category": "人物",
-    "description": "望舒是观月台的成年司历。她用一柄金色月仪校对书页，也会把溜上案头的猫揽进宽袖。",
+    "description": "望舒是观月台的成年司历。她用毛笔把月相记在随身的历书上，也会把白猫轻轻揽进宽袖。",
     "author": "AgentMoon contributors",
-    "license": "MIT",
+    "license": "CC BY 4.0",
     "poses": {
-      "idle": "characters/wangshu/idle.svg",
-      "working": "characters/wangshu/working.svg",
-      "waiting": "characters/wangshu/waiting.svg",
-      "completed": "characters/wangshu/completed.svg",
-      "failed": "characters/wangshu/failed.svg",
-      "pet": "characters/wangshu/pet.svg"
+      "idle": "characters/wangshu/idle.png",
+      "working": "characters/wangshu/working.png",
+      "waiting": "characters/wangshu/waiting.png",
+      "completed": "characters/wangshu/completed.png",
+      "failed": "characters/wangshu/failed.png",
+      "pet": "characters/wangshu/pet.png"
     }
   },
   {
     "id": "xingye",
+    "portrait": "characters/xingye/portrait.png",
     "name": "星野",
     "nameEn": "Xingye",
     "category": "人物",
     "description": "星野是穿行夜路的成年星图信使。他用黄铜星盘辨认方位，披肩上绣着回到观月台的星路。",
     "author": "AgentMoon contributors",
-    "license": "MIT",
+    "license": "CC BY 4.0",
     "poses": {
-      "idle": "characters/xingye/idle.svg",
-      "working": "characters/xingye/working.svg",
-      "waiting": "characters/xingye/waiting.svg",
-      "completed": "characters/xingye/completed.svg",
-      "failed": "characters/xingye/failed.svg",
-      "pet": "characters/xingye/pet.svg"
+      "idle": "characters/xingye/idle.png",
+      "working": "characters/xingye/working.png",
+      "waiting": "characters/xingye/waiting.png",
+      "completed": "characters/xingye/completed.png",
+      "failed": "characters/xingye/failed.png",
+      "pet": "characters/xingye/pet.png"
     }
   }
 ]

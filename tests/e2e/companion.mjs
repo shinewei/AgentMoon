@@ -3,17 +3,19 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import electronBinary from 'electron';
 import { chromium, _electron as electron } from 'playwright';
 import { preview } from 'vite';
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const id = (page, name) => page.getByTestId(name);
-const phase = (page, value) => page.locator(`[data-testid="task-phase"][data-phase="${value}"]`).waitFor({ timeout: 12000 });
+const sample = name => readFile(path.join(root, 'electron/samples', name));
+const readyStage = '#stage[data-ready="true"]';
 let server, browser, url;
 
 before(async () => {
@@ -23,95 +25,210 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-test('Browser subpath: switch characters, persist choice, interact, browse and restore on a phone-sized display', async t => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+async function expectSprite(page, character, pose) {
+  const canvas = page.locator(`${readyStage}[data-character="${character}"][data-pose="${pose}"]`);
+  await canvas.waitFor({ timeout: 10000 });
+  if (new URL(page.url()).protocol === 'http:') {
+    const image = `/characters/${character}/${pose}.png`;
+    const loaded = await page.evaluate(image => performance.getEntriesByType('resource')
+      .some(entry => new URL(entry.name).pathname.endsWith(image)), image);
+    assert.ok(loaded, `Expected the preview to load ${image}`);
+  }
+}
+
+async function expectTransparentPet(page) {
+  const stage = page.locator(readyStage);
+  const result = await stage.evaluate(canvas => {
+    const { width, height } = canvas;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    let clear = 0, painted = 0;
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (pixels[i] === 0) clear++;
+      if (pixels[i] >= 128) painted++;
+    }
+    const corners = [0, width - 1, width * (height - 1), width * height - 1];
+    const backgrounds = [];
+    for (let element = canvas; element; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      backgrounds.push([element.tagName, style.backgroundColor, style.backgroundImage]);
+    }
+    return { corners: corners.map(i => pixels[4 * i + 3]), clear: clear / (width * height), painted, backgrounds };
+  });
+  assert.deepEqual(result.corners, [0, 0, 0, 0]);
+  assert.ok(result.clear > 0.2 && result.painted > 100, 'Show a visible character with transparent space around it');
+  for (const [tag, color, image] of result.backgrounds) {
+    assert.equal(color, 'rgba(0, 0, 0, 0)', `${tag} background color`);
+    assert.equal(image, 'none', `${tag} background image`);
+  }
+  assert.equal(await page.locator('nav, aside, [data-view], [data-testid="journal"], [data-testid="library"]').count(), 0);
+  return stage.evaluate(canvas => canvas.toDataURL());
+}
+
+async function clickCharacter(page, button = 'left') {
+  const stage = page.locator(readyStage);
+  const position = await stage.evaluate(canvas => {
+    const { width, height } = canvas;
+    const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+    let best = Infinity, point;
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        if (data[4 * (y * width + x) + 3] < 240) continue;
+        const distance = (x - width / 2) ** 2 + (y - height / 2) ** 2;
+        if (distance >= best) continue;
+        best = distance;
+        point = { x: (x + 0.5) * canvas.clientWidth / width, y: (y + 0.5) * canvas.clientHeight / height };
+      }
+    }
+    return point;
+  });
+  assert.ok(position, 'The companion has a painted region to click');
+  await stage.click({ button, position });
+}
+
+test('Browser preview loads both transparent companions under a project subpath and remembers the selection', async t => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   t.after(() => page.close());
   const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
-  page.on('response', r => { if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`); });
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('response', response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
   await page.goto(url);
-  await id(page, 'character-wangshu').click();
-  await id(page, 'character-xingye').click();
+  await expectSprite(page, 'wangshu', 'idle');
+  const wangshu = await expectTransparentPet(page);
+  const download = page.locator('#windows-download');
+  assert.ok(await download.isVisible());
+  assert.match(await download.innerText(), /Windows/i);
+  assert.equal(await download.getAttribute('href'), 'https://github.com/shinewei/AgentMoon/releases/latest');
+  await clickCharacter(page, 'right');
+  await page.locator('#pet-menu [data-character="xingye"]').click();
+  await expectSprite(page, 'xingye', 'idle');
+  assert.ok((await expectTransparentPet(page)) !== wangshu, 'Switching characters changes the rendered artwork');
   await page.reload();
-  await page.locator('[data-testid="character-xingye"][aria-pressed=true]').waitFor();
-  await id(page, 'pet').click();
-  await id(page, 'walk').click();
-  await id(page, 'visibility').click();
-  assert.equal(await id(page, 'pet').isDisabled(), true);
-  await id(page, 'visibility').click();
-  assert.equal(await id(page, 'pet').isEnabled(), true);
-  await page.locator('[data-view=library]').first().click();
-  await id(page, 'library-character-wangshu').click();
-  await id(page, 'journal').click();
-  await page.getByText('Petted Xingye', { exact: true }).last().waitFor();
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await expectSprite(page, 'xingye', 'idle');
+  await page.locator('#stage').click();
+  await expectSprite(page, 'xingye', 'pet');
+  await page.locator('#menu-hint').click();
+  await page.locator('#pet-menu [data-character="wangshu"]').click();
+  await expectSprite(page, 'wangshu', 'idle');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
 });
 
-test('Web simulation completes both conflict decisions and surfaces a simulated failure', async t => {
-  const page = await browser.newPage(); t.after(() => page.close()); await page.goto(url);
-  for (const [decision, failure] of [['rename', false], ['skip', false], ['rename', true]]) {
-    await id(page, 'start-demo').click(); await phase(page, 'working'); await phase(page, 'waiting');
-    if (failure) await page.locator('#fail-demo').check();
-    await id(page, `decide-${decision}`).click(); await phase(page, failure ? 'failed' : 'completed');
-    if (!failure) assert.equal(await page.locator('.artifacts li').count(), decision === 'rename' ? 2 : 1);
+test('Browser menu previews each task pose and can be operated from the keyboard', async t => {
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  t.after(() => page.close());
+  await page.goto(url);
+  for (const state of ['working', 'waiting', 'completed', 'failed', 'idle']) {
+    await page.locator('#stage').press('Shift+F10');
+    await page.locator(`#pet-menu [data-state="${state}"]`).click();
+    await expectSprite(page, 'wangshu', state);
+    assert.equal(await page.locator('#stage').getAttribute('data-phase'), state);
   }
 });
 
-test('Electron panel and pet display real files, recover visibility, and follow an independent CLI agent', { timeout: 100000 }, async () => {
-  const data = await mkdtemp(path.join(tmpdir(), 'agentmoon-e2e-'));
+// Playwright cannot select OS menu items. Capture the real menu at the popup boundary,
+// then invoke its built-in handler. The renderer, IPC, task runtime and filesystem stay live.
+async function chooseNative(app, page, id) {
+  await app.evaluate(() => { delete globalThis.testPetMenu; });
+  await clickCharacter(page, 'right');
+  for (let i = 0; i < 50; i++) {
+    if (await app.evaluate(() => Boolean(globalThis.testPetMenu))) break;
+    await delay(50);
+  }
+  await app.evaluate(({ BrowserWindow }, id) => {
+    const item = globalThis.testPetMenu?.getMenuItemById(id);
+    if (!item?.enabled || !item.visible) throw new Error(`Missing or unavailable native menu item ${id}`);
+    item.click(item, BrowserWindow.getAllWindows()[0], {});
+  }, id);
+}
+
+async function checkNativeWindow(app) {
+  const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(win => {
+    const prefs = win.webContents.getLastWebPreferences();
+    return { visible: win.isVisible(), top: win.isAlwaysOnTop(), sandbox: prefs.sandbox,
+      isolated: prefs.contextIsolation, node: prefs.nodeIntegration, resizable: win.isResizable() };
+  }));
+  assert.equal(windows.length, 1, 'Only the companion BrowserWindow exists, including hidden windows');
+  const [win] = windows;
+  assert.ok(win.visible && win.sandbox && win.isolated && !win.node && !win.resizable);
+  // Bare Linux X servers can lack a window manager to report the stacking order.
+  if (process.platform === 'win32' || process.platform === 'darwin') assert.ok(win.top, 'The pet stays above other windows');
+}
+
+async function checkRun(data, state, choice) {
+  assert.equal(state.source, 'demo');
+  assert.equal(state.phase, 'completed');
+  const [first] = state.artifacts;
+  assert.ok(path.resolve(first).startsWith(path.join(data, 'demo-runs') + path.sep));
+  const folder = path.dirname(first);
+  const run = path.dirname(path.dirname(folder));
+  const inbox = path.join(run, 'Inbox');
+  const names = state.artifacts.map(file => path.basename(file));
+  assert.deepEqual(names, choice === 'rename' ? ['blue-hour.png', 'moonrise (2).png'] : ['blue-hour.png']);
+  assert.deepEqual(await readFile(first), await sample('blue-hour.png'));
+  assert.deepEqual(await readFile(path.join(folder, 'moonrise.png')), await sample('moonrise-original.png'));
+  const keepBoth = choice === 'rename';
+  const incoming = keepBoth ? path.join(folder, 'moonrise (2).png') : path.join(inbox, 'moonrise.png');
+  assert.deepEqual(await readFile(incoming), await sample('moonrise.png'));
+  assert.deepEqual(await readdir(inbox), keepBoth ? [] : ['moonrise.png']);
+  return run;
+}
+
+test('The single native pet changes characters, organizes actual files and follows an independent CLI', { timeout: 100000 }, async () => {
+  const temporary = await realpath(tmpdir());
+  const data = await mkdtemp(path.join(temporary, 'agentmoon-e2e-'));
   const env = { ...process.env, AGENTMOON_DATA_DIR: data };
-  const app = await electron.launch({ args: ['.'], cwd: root, env, timeout: 30000 });
-  app.context().setDefaultTimeout(15000);
+  let app;
   try {
-    const panel = await waitWindow(app, false), pet = await waitWindow(app, true);
-    await id(panel, 'character-xingye').click();
-    await pet.waitForFunction(() => Object.values(localStorage).some(v => String(v).includes('xingye')));
-    const settings = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => ({ top: w.isAlwaysOnTop(), sandbox: w.webContents.getLastWebPreferences().sandbox, isolated: w.webContents.getLastWebPreferences().contextIsolation })));
-    assert.equal(settings.length, 2);
-    // Xvfb and WSLg may expose no window manager to report the stacking order.
-    if (process.platform === 'win32' || process.platform === 'darwin') assert.ok(settings.some(w => w.top));
-    assert.ok(settings.every(w => w.sandbox && w.isolated));
-    await id(panel, 'visibility').click(); await checkPetVisibility(app, false);
-    await id(panel, 'visibility').click(); await checkPetVisibility(app, true);
-    for (const decision of ['rename','skip']) {
-      await id(panel, 'start-demo').click(); await phase(panel, 'waiting');
-      await pet.locator('#pet-status[data-phase=waiting]').waitFor();
-      await id(panel, `decide-${decision}`).click(); await phase(panel, 'completed');
-      const snapshot = await panel.evaluate(() => window.agentmoon.getState());
-      assert.ok(snapshot.artifacts.length > 0);
-      for (const output of snapshot.artifacts) {
-        assert.ok(path.resolve(output).startsWith(data + path.sep));
-        const image = await readFile(output); assert.equal(image.subarray(1,4).toString(),'PNG');
-      }
+    app = await electron.launch({ args: ['.'], cwd: root, env, timeout: 30000 });
+    app.context().setDefaultTimeout(10000);
+    const pet = await app.firstWindow();
+    await pet.emulateMedia({ reducedMotion: 'reduce' });
+    await expectSprite(pet, 'wangshu', 'idle');
+    const wangshu = await expectTransparentPet(pet);
+    await checkNativeWindow(app);
+    const cornerAlpha = await app.evaluate(async ({ BrowserWindow }) => {
+      const bitmap = (await BrowserWindow.getAllWindows()[0].capturePage()).toBitmap();
+      return [bitmap[3], bitmap.at(-1)];
+    });
+    assert.deepEqual(cornerAlpha, [0, 0], 'The composited window retains transparent corners');
+    assert.equal(await pet.locator('#windows-download, #pet-menu, #menu-hint').count(), 0);
+    await app.evaluate(({ Menu }) => {
+      Menu.prototype.popup = function () { globalThis.testPetMenu = this; };
+    });
+    await chooseNative(app, pet, 'character-xingye');
+    await expectSprite(pet, 'xingye', 'idle');
+    assert.ok((await expectTransparentPet(pet)) !== wangshu, 'The native menu changes the actual artwork');
+    const runs = [];
+    for (const choice of ['rename', 'skip']) {
+      await chooseNative(app, pet, 'start-demo');
+      await expectSprite(pet, 'xingye', 'waiting');
+      await chooseNative(app, pet, `decide-${choice}`);
+      await expectSprite(pet, 'xingye', 'completed');
+      runs.push(await checkRun(data, await pet.evaluate(() => window.agentmoon.getState()), choice));
     }
+    assert.notEqual(runs[0], runs[1]);
     const task = randomUUID();
-    for (const state of ['working','waiting','failed']) {
-      await exec(process.execPath, [path.join(root,'scripts/agentmoon.mjs'),'event',task,state,`External agent: ${state}`], { env });
-      await phase(panel,state); await pet.locator(`#pet-status[data-phase=${state}]`).waitFor();
+    for (const state of ['working', 'waiting', 'working', 'failed']) {
+      await exec(process.execPath, [path.join(root, 'scripts/agentmoon.mjs'), 'event', task, state, `External ${state}`], { cwd: temporary, env });
+      await expectSprite(pet, 'xingye', state);
+      const snapshot = await pet.evaluate(() => window.agentmoon.getState());
+      assert.equal(snapshot.taskId, task);
+      assert.equal(snapshot.source, 'external');
     }
-    assert.equal(await panel.getByTestId('decide-rename').count(), 0);
+    await chooseNative(app, pet, 'hide-pet');
+    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
+    await exec(electronBinary, ['.'], { cwd: root, env, timeout: 15000 });
+    await checkNativeWindow(app);
   } finally {
-    await app.close();
-    try { await assert.rejects(stat(path.join(data,'connection.json')), {code:'ENOENT'}); }
-    finally { if (path.dirname(data) === tmpdir() && path.basename(data).startsWith('agentmoon-e2e-')) await rm(data,{recursive:true,force:true,maxRetries:4,retryDelay:200}); }
+    try {
+      if (app) {
+        await app.close();
+        await assert.rejects(stat(path.join(data, 'connection.json')), { code: 'ENOENT' });
+      }
+    } finally {
+      assert.equal(path.dirname(await realpath(data)), temporary);
+      assert.ok(path.basename(data).startsWith('agentmoon-e2e-'));
+      await rm(data, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
+    }
   }
 });
-
-async function waitWindow(app, compact) {
-  const matches = page => page.url().startsWith('agentmoon://') && page.url().includes('desktop=1') === compact;
-  for (let attempt=0; attempt<100; attempt++) {
-    const page = app.windows().find(matches);
-    if (page) { await id(page,'stage').waitFor(); return page; }
-    await new Promise(r => setTimeout(r,100));
-  }
-  throw new Error(`Missing ${compact ? 'pet' : 'panel'} window`);
-}
-async function checkPetVisibility(app, expected) {
-  for (let attempt=0; attempt<40; attempt++) {
-    const result = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('desktop=1'))?.isVisible());
-    if (result === expected) return;
-    await new Promise(r => setTimeout(r,50));
-  }
-  throw new Error(`Pet visibility did not become ${expected}`);
-}
