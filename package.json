@@ -1,0 +1,32 @@
+{
+  "name": "agentmoon",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A tiny game-like desktop companion for your AI agents. AgentMoon · 同月",
+  "license": "MIT",
+  "author": "AgentMoon contributors",
+  "homepage": "https://github.com/shinewei/AgentMoon",
+  "repository": { "type": "git", "url": "https://github.com/shinewei/AgentMoon.git" },
+  "type": "module",
+  "main": "electron/main.cjs",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "dev": "npm run build && electron .",
+    "start": "electron .",
+    "web": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "npm run build && node --test tests/e2e/*.mjs",
+    "agent": "node scripts/agentmoon.mjs",
+    "example": "node scripts/example-agent.mjs",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.6.1",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

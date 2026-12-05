@@ -1,0 +1,17 @@
+{
+  "id": "my-companion",
+  "name": "我的伙伴",
+  "nameEn": "My Companion",
+  "category": "人物",
+  "description": "填写角色的来历、专长或一个能记住的小动作。",
+  "author": "填写美术作者或团队署名",
+  "license": "填写作品实际采用的许可证",
+  "poses": {
+    "idle": "characters/my-companion/idle.svg",
+    "working": "characters/my-companion/working.svg",
+    "waiting": "characters/my-companion/waiting.svg",
+    "completed": "characters/my-companion/completed.svg",
+    "failed": "characters/my-companion/failed.svg",
+    "pet": "characters/my-companion/pet.svg"
+  }
+}
