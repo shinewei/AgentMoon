@@ -17,7 +17,7 @@ const repo = fileURLToPath(new URL('../', import.meta.url))
 const sample = name => readFile(join(repo, 'electron/samples', name))
 const phaseEvent = (taskId, phase, message = 'Agent progress') => ({ taskId, phase, message })
 
-async function fixture(t, { http = false, stepDelayMs = 0 } = {}) {
+async function fixture(t, { http = false, stepDelayMs = 0, pet } = {}) {
   const temporary = await realpath(tmpdir())
   const dir = await mkdtemp(join(temporary, 'agentmoon-test-'))
   const runtime = new TaskRuntime({ dataDir: dir, stepDelayMs })
@@ -29,7 +29,7 @@ async function fixture(t, { http = false, stepDelayMs = 0 } = {}) {
     await rm(dir, { recursive: true, force: true })
   })
   if (!http) return { runtime, dir }
-  service = await startService(runtime, dir)
+  service = await startService(runtime, dir, { pet })
   const { token, port } = JSON.parse(await readFile(join(dir, 'connection.json'), 'utf8'))
   const call = async (path, { method = 'GET', body, headers = {} } = {}) => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, {
@@ -134,6 +134,25 @@ test('the HTTP interface rejects invalid authorization, origin, routes, bodies a
     { ...valid, artifacts: [17] }, { ...valid, artifacts: Array(17).fill('x') }, { ...valid, message: 'x'.repeat(301) },
   ]) assert.equal((await post(input)).status, 400)
   assert.equal((await call('/v1/state')).body.phase, 'idle')
+})
+
+test('an authenticated gesture reaches the pet without consuming or advancing a task', async t => {
+  let ready = false, calls = 0
+  const { call, post, cli, runtime } = await fixture(t, { http: true, pet: () => { calls++; return ready } })
+  const gesture = (payload, headers) => call('/v1/animations', { method: 'POST', body: JSON.stringify(payload), headers })
+  assert.equal((await call('/v1/animations')).status, 405)
+  for (const invalid of [null, [], {}, { animation: 'working' }, { animation: 'pet', taskId: 'peek' }]) {
+    assert.equal((await gesture(invalid)).status, 400)
+  }
+  assert.equal((await gesture({ animation: 'pet' }, { authorization: '' })).status, 401)
+  assert.equal(calls, 0)
+  assert.equal((await gesture({ animation: 'pet' })).status, 503)
+  ready = true
+  await post(phaseEvent('gesture-demo', 'working'))
+  const waiting = (await post(phaseEvent('gesture-demo', 'waiting'))).body
+  assert.deepEqual(JSON.parse((await cli('agentmoon.mjs', 'animate', 'pet')).stdout), { animation: 'pet' })
+  assert.equal(calls, 2)
+  assert.deepEqual(runtime.getState(), waiting)
 })
 
 test('external callers reserve one task, resume it from waiting, close it and start a fresh task', async t => {

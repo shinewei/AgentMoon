@@ -1,3 +1,13 @@
+import outfitNames from '../electron/outfits.json';
+
+export type OutfitId = keyof typeof outfitNames;
+export type WardrobeCharacter = 'xingye' | 'wangshu';
+export const outfitOptions = Object.entries(outfitNames)
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([key, name]) => ({ key, name: `${key} · ${name}` }));
+export const hasWardrobe = (id: string): id is WardrobeCharacter => id === 'xingye' || id === 'wangshu';
+export const isOutfit = (id: unknown): id is OutfitId => typeof id === 'string' && Object.hasOwn(outfitNames, id);
+
 export type Phase = 'idle' | 'working' | 'waiting' | 'completed' | 'failed';
 export type Pose = Phase | 'pet';
 export type Choice = 'skip' | 'rename';
@@ -26,7 +36,9 @@ export interface DesktopBridge {
   getState(): Promise<TaskState>;
   openMenu(): void;
   onCharacter(fn: (id: string) => void): () => void;
-  setCharacter(id: string): void;
+  setCharacter(id: string, outfit?: OutfitId): void;
+  onOutfit(fn: (choice: { character: WardrobeCharacter; outfit: OutfitId }) => void): () => void;
+  onPet(fn: () => void): () => void;
   hidePet(): void;
   showPet(): void;
   movePet(dx: number, dy: number): void;
@@ -39,6 +51,7 @@ declare global {
 }
 export interface Preferences {
   character: string;
+  outfits: Record<WardrobeCharacter, OutfitId>;
 }
 export const preferenceKey = 'agentmoon.companion.v1';
 export const clamp = (value: number, min: number, max: number) =>
@@ -52,6 +65,10 @@ export function loadPreferences(): Preferences {
   }
   return {
     character: typeof saved.character === 'string' ? saved.character : '',
+    outfits: {
+      xingye: isOutfit(saved.outfits?.xingye) ? saved.outfits.xingye : '01',
+      wangshu: isOutfit(saved.outfits?.wangshu) ? saved.outfits.wangshu : '01',
+    },
   };
 }
 export function savePreferences(prefs: Preferences): void {

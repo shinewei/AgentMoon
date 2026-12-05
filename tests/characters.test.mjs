@@ -7,6 +7,31 @@ const assets = new URL('../public/', import.meta.url);
 const characters = JSON.parse(await readFile(new URL('characters/index.json', assets), 'utf8'));
 const required = ['idle', 'working', 'waiting', 'completed', 'failed', 'pet'];
 
+function losslessDimensions(bytes) {
+  assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(bytes.toString('ascii', 8, 16), 'WEBPVP8L');
+  assert.equal(bytes[20], 0x2f);
+  const bits = bytes.readUInt32LE(21);
+  assert.equal((bits >>> 28) & 1, 1, 'Transparent alpha channel');
+  return [(bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1];
+}
+
+test('The ten wardrobe pairs contain full-size, distinct lossless illustrations and a ten-cell effects atlas', async () => {
+  const unique = new Set();
+  for (let n = 1; n <= 10; n++) {
+    const outfit = String(n).padStart(2, '0');
+    const dimension = n <= 5 ? 1024 : 1194;
+    for (const character of ['xingye', 'wangshu']) {
+      const bytes = await readFile(new URL(`characters/skins/${outfit}/${character}.webp`, assets));
+      assert.deepEqual(losslessDimensions(bytes), [dimension, dimension]);
+      unique.add(createHash('sha256').update(bytes).digest('hex'));
+    }
+  }
+  assert.equal(unique.size, 20);
+  const atlas = await readFile(new URL('characters/skins/effects.webp', assets));
+  assert.deepEqual(losslessDimensions(atlas), [5 * 64, 2 * 64]);
+});
+
 test('The two bundled companions have independent, attributed, local artwork for every pose', async () => {
   assert.deepEqual(characters.map(c => c.id).filter(id => ['wangshu', 'xingye'].includes(id)).sort(), ['wangshu','xingye']);
   assert.equal(new Set(characters.map(c => c.id)).size, characters.length);

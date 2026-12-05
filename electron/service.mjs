@@ -26,7 +26,7 @@ async function readEvent(request) {
   }
 }
 
-export async function startService(runtime, dataDir) {
+export async function startService(runtime, dataDir, { pet } = {}) {
   await prepareDataDirectory(dataDir)
   const token = randomBytes(32).toString('hex')
   const bearer = Buffer.from(`Bearer ${token}`)
@@ -52,7 +52,15 @@ export async function startService(runtime, dataDir) {
       }
       if (request.url === '/v1/state' && request.method === 'GET') return send(200, runtime.getState())
       if (request.url === '/v1/events' && request.method === 'POST') return send(200, runtime.applyEvent(await readEvent(request)))
-      throw new RuntimeError(['/v1/events', '/v1/state'].includes(request.url) ? 405 : 404, 'Unknown method or route.')
+      if (request.url === '/v1/animations' && request.method === 'POST') {
+        const gesture = await readEvent(request)
+        if (gesture?.animation !== 'pet' || Object.keys(gesture).length !== 1) {
+          throw new RuntimeError(400, 'Expected {"animation":"pet"}.')
+        }
+        if (!pet?.()) throw new RuntimeError(503, 'The companion is not ready.')
+        return send(200, { animation: 'pet' })
+      }
+      throw new RuntimeError(['/v1/events', '/v1/state', '/v1/animations'].includes(request.url) ? 405 : 404, 'Unknown method or route.')
     } catch (error) {
       request.resume()
       send(error instanceof RuntimeError ? error.status : 500, { error: error instanceof RuntimeError ? error.message : 'Request failed.' })

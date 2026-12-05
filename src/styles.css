@@ -61,7 +61,7 @@ canvas:focus-visible {
   user-select: none;
   -webkit-user-select: none;
 }
-#stage[data-pose='idle'] {
+#stage[data-pose='idle']:not([data-outfit]) {
   animation: breathe 3.6s ease-in-out infinite;
 }
 @keyframes breathe {
@@ -137,6 +137,16 @@ canvas:focus-visible {
   border-radius: 8px;
   box-shadow: 0 4px 16px #29213425;
   user-select: none;
+}
+#pet-menu:has([data-group='outfit']) {
+  width: min(264px, calc(100vw - 8px));
+}
+#pet-menu [data-group='outfit'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr));
+}
+#pet-menu [data-group='outfit'] .menu-label {
+  grid-column: 1 / -1;
 }
 #pet-menu [role='group'] + [role='group'] {
   margin-top: 4px;

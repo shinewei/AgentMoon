@@ -1,34 +1,57 @@
-# 同月 · 桌面伙伴
+# AgentMoon · Desktop Companion
 
-简体中文 · [English](README.en.md)
+English · [简体中文](README.zh-CN.md)
 
-同月是一个住在 Windows 桌角的小伙伴。选个喜欢的角色，把它拖到屏幕上顺眼的位置。你忙你的，想打个招呼时，点一点它，它就会用动作回应你。
+AgentMoon is a little companion that lives in a corner of your Windows desktop. Choose a character, drag it to a spot you like, and go about your day. When you feel like saying hello, give it a click and it will respond with a gesture.
 
-「同月」的名字来自中秋。哪怕和家人相隔千里，抬头也能看见同一轮月亮。这个项目想把那份陪伴带到桌面上。
+The Chinese name, *Tongyue* (同月), means “the same moon.” It comes from a thought about the Mid-Autumn Festival. Even when your family is far away, you can look up and see the same moon. AgentMoon brings a little of that feeling to your desktop.
 
-[下载 Windows x64 便携版](https://github.com/shinewei/AgentMoon/releases/latest) · [在浏览器里试试](https://shinewei.github.io/AgentMoon/)
+![Xingye and Wangshu in their default outfits. He wears a navy tunic with a sailor’s sash and she wears a wave-patterned skirt.](docs/media/star-sail.webp)
 
-## 让伙伴住进桌角
+[Download the portable Windows x64 app](https://github.com/shinewei/AgentMoon/releases/latest) · [Try it in your browser](https://shinewei.github.io/AgentMoon/)
 
-1. 从发布页下载 Windows x64 ZIP，完整解压后运行 `AgentMoon.exe`。便携版自带运行环境，目前提供未签名版本。
-2. 角色直接浮在其他窗口上方，背景透明。按住角色就能拖动，下次打开时它会回到上次的位置。
-3. 右键点击角色可以切换伙伴或暂时隐藏它。想让它回来时，打开系统托盘菜单即可。
+## Make room for your companion
 
-## 让伙伴帮一点忙
+1. Download the Windows x64 ZIP from the releases page, extract the entire archive, and open `AgentMoon.exe`. The portable build includes its runtime and is currently unsigned.
+2. Your character appears on a transparent background above your other windows. Drag it into place. It will return to that spot the next time you open the app.
+3. Right-click the character or open its system tray menu to choose **Wangshu** (the moon) or **Xingye** (the star). The tray menu can also bring back a hidden companion.
+4. Open the outfit menu to choose from **ten looks for each character**. Both start in **01 · 星帆月汐**. Each remembers its own outfit, so you can leave Wangshu in a sea-glass dress and give Xingye a clockmaker’s waistcoat. The browser demo also lets you try the outfits and preview task states.
 
-右键角色，试试内置的图片整理示例。它会整理一份样例收件箱，遇到同名图片时停下来，等你选择保留两份或跳过。每次演示的图片和结果都保存在 `~/.agentmoon/demo-runs/` 下的独立目录中。
+[See outfits 01–05](docs/media/wardrobe-01-05.webp) · [See outfits 06–10](docs/media/wardrobe-06-10.webp)
 
-如果你也在使用本地 Agent，可以让它向同月报告任务进度。伙伴会用不同的动作告诉你任务正在进行、需要你回应，或已经结束。[接入指南与示例](docs/integration.md)
+## Give your companion a task
 
-## 从源码运行
+Right-click the character to try the built-in image organizer. It sorts a sample inbox and pauses when two images have the same name. Choose **keep both** to save the incoming image as `moonrise (2).png`, or **skip** to leave it in the inbox. Each run keeps its files and results in a separate folder under `~/.agentmoon/demo-runs/`.
 
-准备 Node.js 22.12 或更高版本、npm 和图形桌面，在项目目录中运行以下命令。
+## Animation interface for local agents
+
+An agent can drive the companion while it works. Send task phases to `POST /v1/events`. Send `{"animation":"pet"}` to `POST /v1/animations` to play the selected character’s greeting. After the greeting, the companion resumes its current task animation. Both endpoints use the local app’s session token.
+
+With the desktop app running, try this from the project directory. Use a fresh task ID each time.
+
+```sh
+npm run agent -- event notes-001 working "Collecting the notes"
+npm run agent -- event notes-001 waiting "Ready for your review"
+npm run agent -- animate pet
+npm run agent -- event notes-001 completed "Notes saved" "notes.md"
+```
+
+`GET /v1/state` returns the current task and message. A task can also report `failed`. For a working example, `npm run example` creates an image inventory and reports progress from a separate Node process. [HTTP reference, animation events and JavaScript example](docs/integration.md)
+
+## Run from source
+
+With Node.js 22.12 or later, npm, and a graphical desktop, run these commands from the project directory.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-保持桌面版运行，在另一终端执行 `npm run example`，即可看到一个独立进程向伙伴报告任务进度。运行 `npm test` 可检查角色资源、任务状态和本地接口。
+| Command | What it runs |
+| --- | --- |
+| `npm run web` | Browser preview with the outfit picker |
+| `npm test` | Character assets, runtime, CLI and HTTP interfaces |
+| `npm run test:e2e` | Browser and Electron interaction tests (install Chromium with `npx playwright install chromium` first) |
+| `npm run package` | A standalone app for the current platform under `release/` |
 
-[角色制作指南](docs/characters.md) · [测试说明](docs/testing.md) · [代码许可（MIT）](LICENSE) · [角色素材许可与署名](public/characters/LICENSE.txt)
+[Character creation guide](docs/characters.md) · [Testing notes](docs/testing.md) · [Code license (MIT)](LICENSE) · [Artwork licenses and credits](public/characters/LICENSE.txt)

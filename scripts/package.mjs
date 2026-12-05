@@ -23,6 +23,7 @@ try {
   const folders = await packager({
     dir: stage, out: output, name: 'AgentMoon', platform, arch,
     electronVersion: metadata.devDependencies.electron,
+    download: { cacheRoot: process.env.electron_config_cache },
     asar: true, prune: false, overwrite: true,
     windowsSign: undefined, win32metadata: { CompanyName: 'AgentMoon contributors' },
   });

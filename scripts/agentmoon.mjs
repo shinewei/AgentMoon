@@ -7,6 +7,7 @@ import { dataDirectory } from '../electron/connection.mjs'
 
 const usage = `Usage:
   node scripts/agentmoon.mjs state
+  node scripts/agentmoon.mjs animate pet
   node scripts/agentmoon.mjs event <taskId> <working|waiting|completed|failed> <message> [artifact ...]
 
 Start AgentMoon first. The desktop and client share AGENTMOON_DATA_DIR (default ~/.agentmoon).
@@ -55,12 +56,14 @@ async function call(method, route, payload) {
 
 export const getState = () => call('GET', '/v1/state')
 export const sendEvent = event => call('POST', '/v1/events', event)
+export const playAnimation = animation => call('POST', '/v1/animations', { animation })
 
 async function main(args) {
   if (!args.length || ['-h', '--help', 'help'].includes(args[0])) { console.log(usage); return }
   const [command, taskId, phase, message, ...artifacts] = args
   let state
   if (command === 'state' && args.length === 1) state = await getState()
+  else if (command === 'animate' && args.length === 2) state = await playAnimation(args[1])
   else if (command === 'event' && taskId && phase && message) {
     state = await sendEvent({ taskId, phase, message, ...(artifacts.length && { artifacts }) })
   } else throw new Error(usage)

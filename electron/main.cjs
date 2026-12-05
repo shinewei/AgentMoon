@@ -6,6 +6,8 @@ const { TaskRuntime } = require('./runtime.mjs')
 const { startService } = require('./service.mjs')
 const { petURL, serveAsset, trustedFrame } = require('./renderer.cjs')
 const { size, readPosition, restorePosition, savePosition } = require('./placement.cjs')
+const outfits = require('./outfits.json')
+const outfitIds = Object.keys(outfits).sort()
 
 app.enableSandbox()
 protocol.registerSchemesAsPrivileged([{ scheme: 'agentmoon', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
@@ -13,7 +15,7 @@ const dataDir = dataDirectory()
 const dist = path.resolve(__dirname, '../dist')
 let pet, tray, menu, runtime, service, startup
 const companions = []
-let selectedCharacter
+let selectedCharacter, selectedOutfit
 let saveTimer, cursorTimer, petPosition
 let ignoreMouse = false
 let closing = false
@@ -78,12 +80,18 @@ function movePet(dx, dy) {
 function sendToPet(channel, value) {
   if (!closing && pet && !pet.isDestroyed() && pet.webContents.getURL().split('#')[0] === petURL) {
     pet.webContents.send(channel, value)
+    return true
   }
+  return false
 }
 
-function setCharacter(id) {
-  if (selectedCharacter === id || !companions.some(companion => companion.id === id)) return
+function setCharacter(id, outfit) {
+  if (!companions.some(companion => companion.id === id)) return
+  const hasWardrobe = id === 'xingye' || id === 'wangshu'
+  const nextOutfit = hasWardrobe ? (outfitIds.includes(outfit) ? outfit : '01') : undefined
+  if (id === selectedCharacter && nextOutfit === selectedOutfit) return
   selectedCharacter = id
+  selectedOutfit = nextOutfit
   updateMenu()
 }
 
@@ -102,7 +110,7 @@ function bindIPC() {
     })
   }
   for (const [channel, length, call] of [
-    ['moon:open-menu', 0, () => menu.popup({ window: pet })], ['moon:set-character', 1, setCharacter],
+    ['moon:open-menu', 0, () => menu.popup({ window: pet })], ['moon:set-character', 2, setCharacter],
     ['moon:hide-pet', 0, () => pet.hide()], ['moon:show-pet', 0, showPet],
     ['moon:move-pet', 2, movePet], ['moon:ignore-mouse', 1, setIgnoreMouse],
   ]) {
@@ -129,6 +137,8 @@ function updateMenu(state = runtime.getState()) {
     item.enabled = selectedCharacter !== undefined
     if (id === selectedCharacter) item.checked = true
   }
+  menu.getMenuItemById('wardrobe').enabled = selectedOutfit !== undefined
+  if (selectedOutfit) menu.getMenuItemById(`outfit-${selectedOutfit}`).checked = true
   // Linux tray implementations need the menu reattached after item changes.
   if (process.platform === 'linux') tray?.setContextMenu(menu)
 }
@@ -146,6 +156,10 @@ function createTray() {
   menu = Menu.buildFromTemplate([
     { label: '切换伙伴', submenu: companions.map(({ id, name }) => ({
       id: `character-${id}`, label: name, type: 'radio', click: () => sendToPet('moon:character', id),
+    })) },
+    { id: 'wardrobe', label: '换装', submenu: outfitIds.map(outfit => ({
+      id: `outfit-${outfit}`, label: `${outfit} · ${outfits[outfit]}`, type: 'radio',
+      click: () => sendToPet('moon:outfit', { character: selectedCharacter, outfit }),
     })) },
     { id: 'show-pet', label: '显示桌宠', click: showPet },
     { id: 'hide-pet', label: '隐藏桌宠', click: () => pet.hide() },
@@ -184,7 +198,10 @@ async function launch() {
   }
   if (!companions.length) throw new Error('No bundled companions found.')
   runtime = new TaskRuntime({ dataDir })
-  service = await startService(runtime, dataDir)
+  service = await startService(runtime, dataDir, {
+    pet: () => Boolean(selectedCharacter && pet && !pet.isDestroyed() &&
+      !pet.webContents.isLoadingMainFrame() && sendToPet('moon:pet')),
+  })
   if (closing) return
   const ui = session.fromPartition('persist:agentmoon-studio')
   ui.protocol.handle('agentmoon', request => serveAsset(dist, request))
@@ -222,6 +239,7 @@ async function launch() {
   web.on('did-start-navigation', details => {
     if (details.isMainFrame && !details.isSameDocument) {
       selectedCharacter = undefined
+      selectedOutfit = undefined
       updateMenu()
     }
   })

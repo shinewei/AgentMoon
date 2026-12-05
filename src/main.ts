@@ -1,6 +1,9 @@
 import './styles.css';
 import {
   clamp,
+  hasWardrobe,
+  isOutfit,
+  outfitOptions,
   loadCharacters,
   loadPreferences,
   phaseLabels,
@@ -17,13 +20,12 @@ const root = document.querySelector<HTMLElement>('#app')!;
 const surface = document.querySelector<HTMLElement>('#pet-surface')!;
 const canvas = document.querySelector<HTMLCanvasElement>('#stage')!;
 const status = document.querySelector<HTMLElement>('#pet-status')!;
-const prefs = loadPreferences();
+let prefs = loadPreferences();
 let catalog: Character[] = [];
 let phase: Phase = 'idle';
 let menu: HTMLElement | undefined;
 let menuTrigger: HTMLElement = canvas;
 let moved = false;
-let pendingCharacter = prefs.character;
 
 function moveBy(dx: number, dy: number): void {
   if (bridge) {
@@ -46,14 +48,27 @@ function showLoadError(): void {
 
 const stage = new Stage(canvas, moveBy, showLoadError, bridge);
 
-function setCharacter(id: string): void {
-  pendingCharacter = id;
-  const character = catalog.find((item) => item.id === id);
+function applySelection(): void {
+  const character = catalog.find((c) => c.id === prefs.character) ?? catalog.find((c) => c.id === 'wangshu') ?? catalog[0];
   if (!character) return;
+  prefs.character = character.id;
+  const outfit = hasWardrobe(character.id) ? prefs.outfits[character.id] : undefined;
+  stage.select(character, outfit);
+  bridge?.setCharacter(character.id, outfit);
+}
+
+function setCharacter(id: string): void {
+  if (!catalog.some((c) => c.id === id)) return;
   prefs.character = id;
+  applySelection();
   savePreferences(prefs);
-  stage.select(character);
-  bridge?.setCharacter(id);
+}
+
+function setOutfit(character: string, outfit: string): void {
+  if (!hasWardrobe(character) || !isOutfit(outfit)) return;
+  prefs.outfits[character] = outfit;
+  if (prefs.character === character) applySelection();
+  savePreferences(prefs);
 }
 
 function setState(state: TaskState): void {
@@ -69,10 +84,11 @@ function setState(state: TaskState): void {
 function menuGroup(
   label: string,
   options: { key: string; name: string }[],
-  kind: 'character' | 'state',
+  kind: 'character' | 'outfit' | 'state',
   selected: string,
 ): HTMLElement {
   const group = document.createElement('div');
+  group.dataset.group = kind;
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', label);
   const title = document.createElement('div');
@@ -90,6 +106,7 @@ function menuGroup(
     item.textContent = name;
     item.addEventListener('click', () => {
       if (kind === 'character') setCharacter(key);
+      else if (kind === 'outfit') setOutfit(prefs.character, key);
       else setState({ phase: key as Phase, message: name });
       closeMenu();
     });
@@ -112,6 +129,9 @@ function openMenu(x: number, y: number, trigger: HTMLElement = canvas): void {
       'character',
       prefs.character,
     ),
+    ...(hasWardrobe(prefs.character)
+      ? [menuGroup('换装', outfitOptions, 'outfit', prefs.outfits[prefs.character])]
+      : []),
     menuGroup(
       '模拟状态',
       Object.entries(phaseLabels).map(([key, name]) => ({ key, name })),
@@ -170,7 +190,7 @@ function mountPreview(): void {
     'beforeend',
     `
     <div id="preview-links">
-      <button id="menu-hint" type="button" aria-haspopup="menu" aria-controls="pet-menu" aria-expanded="false">右键切换角色</button>
+      <button id="menu-hint" type="button" aria-haspopup="menu" aria-controls="pet-menu" aria-expanded="false">切换角色与换装</button>
       <a id="windows-download" href="https://github.com/shinewei/AgentMoon/releases/latest" target="_blank" rel="noopener noreferrer" title="下载并运行 Windows 版，在桌面上使用">下载 Windows 桌宠 ↗</a>
     </div>
     <div id="pet-menu" role="menu" aria-label="桌宠菜单" hidden></div>`,
@@ -222,16 +242,23 @@ function mountPreview(): void {
     if (moved) moveBy(0, 0);
   });
   window.addEventListener('storage', (e) => {
-    if (e.key === preferenceKey) setCharacter(loadPreferences().character);
+    if (e.storageArea !== localStorage || (e.key !== preferenceKey && e.key !== null)) return;
+    prefs = loadPreferences();
+    closeMenu(false);
+    applySelection();
   });
 }
 
 setState({ phase: 'idle', message: '' });
 let unsubscribeState: (() => void) | undefined;
 let unsubscribeCharacter: (() => void) | undefined;
+let unsubscribeOutfit: (() => void) | undefined;
+let unsubscribePet: (() => void) | undefined;
 if (bridge) {
   document.documentElement.classList.add('native');
   unsubscribeCharacter = bridge.onCharacter(setCharacter);
+  unsubscribeOutfit = bridge.onOutfit(({ character, outfit }) => setOutfit(character, outfit));
+  unsubscribePet = bridge.onPet(() => stage.pet());
   let receivedState = false;
   unsubscribeState = bridge.onState((state) => {
     receivedState = true;
@@ -248,13 +275,8 @@ if (bridge) {
 void loadCharacters()
   .then((characters) => {
     catalog = characters;
-    setCharacter(
-      (
-        catalog.find((c) => c.id === pendingCharacter) ??
-        catalog.find((c) => c.id === 'wangshu') ??
-        catalog[0]
-      ).id,
-    );
+    applySelection();
+    savePreferences(prefs);
   })
   .catch(showLoadError);
 
@@ -262,5 +284,7 @@ window.addEventListener('pagehide', (e) => {
   if (e.persisted) return;
   unsubscribeState?.();
   unsubscribeCharacter?.();
+  unsubscribeOutfit?.();
+  unsubscribePet?.();
   stage.dispose();
 });

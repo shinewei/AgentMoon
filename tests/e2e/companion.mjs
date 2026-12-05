@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
@@ -25,14 +25,14 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
-async function expectSprite(page, character, pose) {
-  const canvas = page.locator(`${readyStage}[data-character="${character}"][data-pose="${pose}"]`);
+async function expectSprite(page, character, pose, outfit = '01') {
+  const canvas = page.locator(`${readyStage}[data-character="${character}"][data-pose="${pose}"][data-outfit="${outfit}"]`);
   await canvas.waitFor({ timeout: 10000 });
   if (new URL(page.url()).protocol === 'http:') {
-    const image = `/characters/${character}/${pose}.png`;
+    const image = `/characters/skins/${outfit}/${character}.webp`;
     const loaded = await page.evaluate(image => performance.getEntriesByType('resource')
       .some(entry => new URL(entry.name).pathname.endsWith(image)), image);
-    assert.ok(loaded, `Expected the preview to load ${image}`);
+    assert.ok(loaded, `Expected the browser to load ${image}`);
   }
 }
 
@@ -79,10 +79,12 @@ async function clickCharacter(page, button = 'left') {
         point = { x: (x + 0.5) * canvas.clientWidth / width, y: (y + 0.5) * canvas.clientHeight / height };
       }
     }
-    return point;
+    const rect = canvas.getBoundingClientRect();
+    return point && { x: rect.left + point.x * rect.width / canvas.clientWidth, y: rect.top + point.y * rect.height / canvas.clientHeight };
   });
   assert.ok(position, 'The companion has a painted region to click');
-  await stage.click({ button, position });
+  // A moving pet never meets locator.click's stable bounding-box requirement.
+  await page.mouse.click(position.x, position.y, { button });
 }
 
 test('Browser preview loads both transparent companions under a project subpath and remembers the selection', async t => {
@@ -102,10 +104,13 @@ test('Browser preview loads both transparent companions under a project subpath 
   await page.locator('#pet-menu [data-character="xingye"]').click();
   await expectSprite(page, 'xingye', 'idle');
   assert.ok((await expectTransparentPet(page)) !== wangshu, 'Switching characters changes the rendered artwork');
+  await page.locator('#menu-hint').click();
+  await page.getByTestId('outfit-08').click();
+  await expectSprite(page, 'xingye', 'idle', '08');
   await page.reload();
-  await expectSprite(page, 'xingye', 'idle');
-  await page.locator('#stage').click();
-  await expectSprite(page, 'xingye', 'pet');
+  await expectSprite(page, 'xingye', 'idle', '08');
+  await clickCharacter(page);
+  await expectSprite(page, 'xingye', 'pet', '08');
   await page.locator('#menu-hint').click();
   await page.locator('#pet-menu [data-character="wangshu"]').click();
   await expectSprite(page, 'wangshu', 'idle');
@@ -173,18 +178,67 @@ async function checkRun(data, state, choice) {
   return run;
 }
 
-test('The single native pet changes characters, organizes actual files and follows an independent CLI', { timeout: 100000 }, async () => {
+const outfits = Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(2, '0'));
+const packagedExe = process.env.AGENTMOON_PACKAGED_EXE && path.resolve(process.env.AGENTMOON_PACKAGED_EXE);
+const launchArgs = packagedExe ? [] : ['.'];
+const launchDirectory = packagedExe ? path.dirname(packagedExe) : root;
+
+async function launchPet(env) {
+  const app = await electron.launch({ executablePath: packagedExe || electronBinary, args: launchArgs, cwd: launchDirectory, env, timeout: 30000 });
+  try {
+    app.context().setDefaultTimeout(10000);
+    if (packagedExe) {
+      const actual = await app.evaluate(({ app }) => ({ packaged: app.isPackaged, exe: process.execPath, appPath: app.getAppPath() }));
+      assert.ok(actual.packaged, 'The executable must load the packaged application');
+      assert.equal(await realpath(actual.exe), await realpath(packagedExe));
+      assert.equal(path.basename(actual.appPath), 'app.asar');
+    }
+    await app.evaluate(({ Menu }) => {
+      Menu.prototype.popup = function () { globalThis.testPetMenu = this; };
+    });
+    return app;
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+}
+
+async function exerciseWardrobe(app, pet) {
+  const paintings = new Set();
+  for (const role of ['wangshu', 'xingye']) {
+    if (role === 'xingye') await chooseNative(app, pet, 'character-xingye');
+    await expectSprite(pet, role, 'idle', '01');
+    for (const id of outfits) {
+      await chooseNative(app, pet, `outfit-${id}`);
+      await expectSprite(pet, role, 'idle', id);
+      const hash = createHash('sha256').update(await expectTransparentPet(pet)).digest('hex');
+      assert.ok(!paintings.has(hash), `${role} ${id} should have distinct painted pixels`);
+      paintings.add(hash);
+    }
+    await chooseNative(app, pet, role === 'wangshu' ? 'outfit-06' : 'outfit-08');
+    await expectSprite(pet, role, 'idle', role === 'wangshu' ? '06' : '08');
+  }
+}
+
+async function expectMotion(page) {
+  const stage = page.locator(readyStage);
+  const first = await stage.evaluate(canvas => canvas.toDataURL());
+  await page.waitForFunction(first => document.querySelector('#stage').toDataURL() !== first, first, { timeout: 4000 });
+}
+
+test('Native wardrobe paints 20 skins, persists each role after restart, and follows task and animation events', { timeout: 180000 }, async () => {
   const temporary = await realpath(tmpdir());
   const data = await mkdtemp(path.join(temporary, 'agentmoon-e2e-'));
   const env = { ...process.env, AGENTMOON_DATA_DIR: data };
+  // Electron-based terminals can export this for their own child processes.
+  delete env.ELECTRON_RUN_AS_NODE;
   let app;
   try {
-    app = await electron.launch({ args: ['.'], cwd: root, env, timeout: 30000 });
-    app.context().setDefaultTimeout(10000);
-    const pet = await app.firstWindow();
+    app = await launchPet(env);
+    let pet = await app.firstWindow();
     await pet.emulateMedia({ reducedMotion: 'reduce' });
     await expectSprite(pet, 'wangshu', 'idle');
-    const wangshu = await expectTransparentPet(pet);
+    await expectTransparentPet(pet);
     await checkNativeWindow(app);
     const cornerAlpha = await app.evaluate(async ({ BrowserWindow }) => {
       const bitmap = (await BrowserWindow.getAllWindows()[0].capturePage()).toBitmap();
@@ -192,32 +246,46 @@ test('The single native pet changes characters, organizes actual files and follo
     });
     assert.deepEqual(cornerAlpha, [0, 0], 'The composited window retains transparent corners');
     assert.equal(await pet.locator('#windows-download, #pet-menu, #menu-hint').count(), 0);
-    await app.evaluate(({ Menu }) => {
-      Menu.prototype.popup = function () { globalThis.testPetMenu = this; };
-    });
+    await exerciseWardrobe(app, pet);
+    await app.close();
+    app = undefined;
+    await assert.rejects(stat(path.join(data, 'connection.json')), { code: 'ENOENT' });
+    app = await launchPet(env);
+    pet = await app.firstWindow();
+    await pet.emulateMedia({ reducedMotion: 'no-preference' });
+    await expectSprite(pet, 'xingye', 'idle', '08');
+    await expectMotion(pet);
+    await chooseNative(app, pet, 'character-wangshu');
+    await expectSprite(pet, 'wangshu', 'idle', '06');
     await chooseNative(app, pet, 'character-xingye');
-    await expectSprite(pet, 'xingye', 'idle');
-    assert.ok((await expectTransparentPet(pet)) !== wangshu, 'The native menu changes the actual artwork');
+    await expectSprite(pet, 'xingye', 'idle', '08');
     const runs = [];
     for (const choice of ['rename', 'skip']) {
       await chooseNative(app, pet, 'start-demo');
-      await expectSprite(pet, 'xingye', 'waiting');
+      await expectSprite(pet, 'xingye', 'waiting', '08');
       await chooseNative(app, pet, `decide-${choice}`);
-      await expectSprite(pet, 'xingye', 'completed');
+      await expectSprite(pet, 'xingye', 'completed', '08');
       runs.push(await checkRun(data, await pet.evaluate(() => window.agentmoon.getState()), choice));
     }
     assert.notEqual(runs[0], runs[1]);
     const task = randomUUID();
     for (const state of ['working', 'waiting', 'working', 'failed']) {
       await exec(process.execPath, [path.join(root, 'scripts/agentmoon.mjs'), 'event', task, state, `External ${state}`], { cwd: temporary, env });
-      await expectSprite(pet, 'xingye', state);
+      await expectSprite(pet, 'xingye', state, '08');
+      if (state === 'waiting') {
+        await exec(process.execPath, [path.join(root, 'scripts/agentmoon.mjs'), 'animate', 'pet'], { cwd: temporary, env });
+        await expectSprite(pet, 'xingye', 'pet', '08');
+        assert.equal(await pet.locator('#stage').getAttribute('data-phase'), 'waiting');
+        await expectMotion(pet);
+        await expectSprite(pet, 'xingye', 'waiting', '08');
+      }
       const snapshot = await pet.evaluate(() => window.agentmoon.getState());
       assert.equal(snapshot.taskId, task);
       assert.equal(snapshot.source, 'external');
     }
     await chooseNative(app, pet, 'hide-pet');
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), false);
-    await exec(electronBinary, ['.'], { cwd: root, env, timeout: 15000 });
+    await exec(packagedExe || electronBinary, launchArgs, { cwd: launchDirectory, env, timeout: 15000 });
     await checkNativeWindow(app);
   } finally {
     try {
