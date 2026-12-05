@@ -29,6 +29,12 @@ Every outfit has six illustrations of the character. At rest, both companions st
 
 Right-click the character to try the built-in image organizer. It sorts a sample inbox and pauses when two images have the same name. Choose **keep both** to save the incoming image as `moonrise (2).png`, or **skip** to leave it in the inbox. Each run keeps its files and results in a separate folder under `~/.agentmoon/demo-runs/`.
 
+## Connect Pi on Windows
+
+Ask Pi a question in a Windows terminal. In outfit **01 · 星帆月汐**, your companion writes through model and tool calls, looks up when a Pi extension asks for input, and celebrates a completed task. Answer prompts in the terminal. The Windows ZIP includes the extension for stock Pi (tested with 1.8.0). [Install the extension and enable automatic launch](docs/integration.md#pi-on-windows)
+
+![Windows recording of Pi reading files while the companion writes and then celebrates](docs/media/pi-windows.gif)
+
 ## Animation interface for local agents
 
 An agent can drive the companion while it works. Send task phases to `POST /v1/events`. Send `{"animation":"pet"}` to `POST /v1/animations` to play the selected character’s greeting. After the greeting, the companion resumes its current task animation. Both endpoints use the local app’s session token.

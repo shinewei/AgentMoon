@@ -48,6 +48,31 @@ Use `Content-Type: application/json` for POST. Invalid events are rejected, comp
 
 All ten outfits for each character have a separate illustration for each row. The same event payload works with every outfit. Reduced-motion mode displays the corresponding still illustration. [See all six poses in the default outfit](media/outfit-01-poses.webp)
 
+## Pi on Windows
+
+Install the [Pi coding agent for Windows](https://pi.dev/) and configure a model in Pi. The extension uses the standard Pi extension API (tested with 1.8.0). Download and fully extract the [v0.3.0 or later portable app](https://github.com/shinewei/AgentMoon/releases/latest) to a permanent folder. In the folder containing `AgentMoon.exe`, open PowerShell and install the extension for your Windows user. The same command works from a source checkout. Keep the extension directory at the installed location.
+
+```powershell
+pi install (Resolve-Path .\integrations\pi-agentmoon).Path
+```
+
+Start `AgentMoon.exe`, select outfit **01 · 星帆月汐**, and run `pi` in a Windows terminal. Enter a prompt or try a single request from PowerShell.
+
+```powershell
+pi -p "What is 17 times 19?"
+```
+
+The default outfit keeps writing through model and tool turns. When a Pi extension opens a blocking confirmation or input dialog during the task, the character looks up until you answer. A successful run ends in celebration. An error or cancellation switches to the failed pose. The next prompt starts a new task. Pi reports task phases and short status labels to the local companion. The model credentials, prompt and tool output stay out of these events.
+
+To let Pi open the companion when you submit a prompt, run these lines in the extracted folder containing `AgentMoon.exe`. This sets the executable path for the current PowerShell session and future terminals. Start a new Pi session in any project after setup.
+
+```powershell
+$env:AGENTMOON_EXECUTABLE = (Resolve-Path .\AgentMoon.exe).Path
+[Environment]::SetEnvironmentVariable('AGENTMOON_EXECUTABLE', $env:AGENTMOON_EXECUTABLE, 'User')
+```
+
+If you use `AGENTMOON_DATA_DIR`, launch Pi and the companion with the same Windows directory. The desktop accepts one active task at a time. Windows accessibility settings for reduced motion keep each pose still.
+
 ## Trigger a greeting from Windows PowerShell
 
 Start the extracted desktop app, then run this from any directory. It uses the same discovery file as the CLI and works with the portable release alone.

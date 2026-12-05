@@ -13,6 +13,7 @@ export interface CompanionFrame {
   sprite: Sprite;
   pose: Pose;
   outfit?: OutfitId;
+  writingHand?: { x: number; y: number; surface?: WritingSurface };
 }
 export interface Bounds {
   x: number;
@@ -70,7 +71,11 @@ export async function loadCompanionFrame(character: Character, pose: Pose, outfi
     try {
       const base = `characters/skins/${outfit}/${character.id}`;
       const sprite = await loadSprite(pose === 'idle' ? `${base}.webp` : `${base}/${pose}.webp`);
-      return { sprite, pose, outfit };
+      // Grip centers in the two registered 512px working illustrations.
+      const writingHand = outfit === '01' && pose === 'working'
+        ? (character.id === 'wangshu' ? { x: 274, y: 272 } : { x: 258, y: 266 })
+        : undefined;
+      return { sprite, pose, outfit, writingHand };
     } catch {
       // A missing outfit should still show the requested character in its catalog pose.
     }
@@ -78,9 +83,75 @@ export async function loadCompanionFrame(character: Character, pose: Pose, outfi
   return { sprite: await loadSprite(character.poses[pose]), pose };
 }
 
-export const motionDuration: Record<Pose, number> = {
+interface WritingSurface {
+  ctx: CanvasRenderingContext2D;
+  original: ImageData;
+  patch: ImageData;
+  weights: Float32Array;
+}
+
+// Short downstrokes advance across the page, followed by a pen lift and a rest.
+// Times are milliseconds and offsets are in source pixels (about 0.41 desktop px).
+const penStrokes = [
+  [0, -5, -1], [150, 0, 5], [260, -1, -3], [420, 7, 4], [540, 4, -4],
+  [730, 13, 2], [860, 12, 1], [1060, -7, -7], [1210, -7, -2],
+  [1370, 1, 4], [1500, -1, -3], [1700, 8, 3], [1850, 8, 3],
+  [2080, -5, -6], [2200, -5, -1], [2340, -5, -1],
+];
+const radiusX = 51, radiusY = 46;
+
+function writeInBook(sprite: Sprite, hand: NonNullable<CompanionFrame['writingHand']>, elapsedMs: number): HTMLCanvasElement {
+  const left = hand.x - radiusX, top = hand.y - radiusY;
+  if (!hand.surface) {
+    const canvas = document.createElement('canvas');
+    canvas.width = sprite.image.naturalWidth;
+    canvas.height = sprite.image.naturalHeight;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(sprite.image, 0, 0);
+    const original = ctx.getImageData(left, top, 2 * radiusX + 1, 2 * radiusY + 1);
+    const patch = new ImageData(new Uint8ClampedArray(original.data), original.width, original.height);
+    const weights = new Float32Array(original.width * original.height);
+    for (let i = 0; i < weights.length; i++) {
+      const x = (i % original.width - radiusX) / radiusX;
+      const y = (Math.floor(i / original.width) - radiusY) / radiusY;
+      // The ellipse is fully inside the opaque artwork. The displacement fades to
+      // zero around the sleeve and page so the silhouette and hit mask stay fixed.
+      weights[i] = Math.max(0, 1 - x * x - y * y) ** 2;
+    }
+    hand.surface = { ctx, original, patch, weights };
+  }
+  const { ctx, original, patch, weights } = hand.surface;
+  const time = elapsedMs % penStrokes[penStrokes.length - 1][0];
+  const next = penStrokes.findIndex(([at]) => at > time);
+  const [t0, x0, y0] = penStrokes[next - 1], [t1, x1, y1] = penStrokes[next];
+  const t = (time - t0) / (t1 - t0);
+  const ease = t * t * (3 - 2 * t);
+  const dx = x0 + (x1 - x0) * ease, dy = y0 + (y1 - y0) * ease;
+  const { width, data } = original;
+  // Inverse-map the pen and wrist together. Bilinear samples preserve the ink lines
+  // at fractional offsets as the wrist turns between strokes.
+  for (let i = 0; i < weights.length; i++) {
+    if (!weights[i]) continue;
+    const x = i % width - weights[i] * dx, y = Math.floor(i / width) - weights[i] * dy;
+    const col = Math.floor(x), row = Math.floor(y), fx = x - col, fy = y - row;
+    const a = 4 * (row * width + col), b = a + 4 * width;
+    for (let c = 0; c < 3; c++) {
+      const upper = data[a + c] + (data[a + 4 + c] - data[a + c]) * fx;
+      const lower = data[b + c] + (data[b + 4 + c] - data[b + c]) * fx;
+      patch.data[4 * i + c] = upper + (lower - upper) * fy;
+    }
+  }
+  ctx.putImageData(patch, left, top);
+  return ctx.canvas;
+}
+
+const motionDuration: Record<Pose, number> = {
   idle: Infinity, working: 760, waiting: 640, completed: 620, failed: 680, pet: 900,
 };
+
+export function frameMotionDuration(frame: CompanionFrame): number {
+  return frame.writingHand ? Infinity : motionDuration[frame.pose];
+}
 
 function moveBody(box: Bounds, pose: Pose, elapsedMs: number): void {
   const progress = elapsedMs / motionDuration[pose];
@@ -121,10 +192,14 @@ export function drawCompanionFrame(
     width: sprite.width * scale,
     height: sprite.height * scale,
   };
-  if (!reducedMotion) moveBody(bounds, pose, elapsedMs);
+  let image: CanvasImageSource = sprite.image;
+  if (!reducedMotion) {
+    if (frame.writingHand) image = writeInBook(sprite, frame.writingHand, elapsedMs);
+    else moveBody(bounds, pose, elapsedMs);
+  }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(sprite.image, sprite.x, sprite.y, sprite.width, sprite.height, bounds.x, bounds.y, bounds.width, bounds.height);
+  ctx.drawImage(image, sprite.x, sprite.y, sprite.width, sprite.height, bounds.x, bounds.y, bounds.width, bounds.height);
   return bounds;
 }
 

@@ -27,6 +27,9 @@ try {
     asar: true, prune: false, overwrite: true,
     windowsSign: undefined, win32metadata: { CompanyName: 'AgentMoon contributors' },
   });
+  for (const folder of folders) {
+    await cp(path.join(root, 'integrations', 'pi-agentmoon'), path.join(folder, 'integrations', 'pi-agentmoon'), { recursive: true });
+  }
   console.log(folders.join('\n'));
 } finally {
   // Only remove the private directory just created by mkdtemp.

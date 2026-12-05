@@ -138,6 +138,66 @@ test('Browser menu previews each task pose and can be operated from the keyboard
   }
 });
 
+test('Default companions keep writing at desktop size with planted feet', async t => {
+  const page = await browser.newPage({ deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+  t.after(() => page.close());
+  await page.goto(url);
+  await expectSprite(page, 'wangshu', 'idle');
+  await page.locator('#stage').press('Shift+F10');
+  await page.getByTestId('state-working').click();
+  for (const role of ['wangshu', 'xingye']) {
+    if (role === 'xingye') {
+      await page.locator('#stage').press('Shift+F10');
+      await page.getByTestId('character-xingye').click();
+    }
+    await expectSprite(page, role, 'working');
+    // Sample well after both the entry transition and the first writing cycle.
+    await delay(2600);
+    const samples = await page.locator(readyStage).evaluate(async canvas => {
+      const { width, height } = canvas;
+      const ctx = canvas.getContext('2d');
+      const pixels = () => ctx.getImageData(0, 0, width, height).data;
+      let previous = pixels(), footChanges = 0, alphaChanges = 0;
+      const handChanges = [];
+      for (let sample = 0; sample < 8; sample++) {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        const current = pixels();
+        let visible = 0;
+        for (let i = 0; i < current.length; i += 4) {
+          if (current[i + 3] !== previous[i + 3]) alphaChanges++;
+          const x = (i / 4) % width, y = Math.floor(i / (4 * width));
+          const delta = Math.max(Math.abs(current[i] - previous[i]), Math.abs(current[i + 1] - previous[i + 1]),
+            Math.abs(current[i + 2] - previous[i + 2]));
+          if (y > 170 && delta > 0) footChanges++;
+          if (x >= 74 && x <= 124 && y >= 95 && y <= 139 && delta >= 24) visible++;
+        }
+        handChanges.push(visible);
+        previous = current;
+      }
+      return { width, height, handChanges, footChanges, alphaChanges };
+    });
+    assert.deepEqual([samples.width, samples.height], [186, 220]);
+    assert.ok(samples.handChanges.filter(n => n >= 45).length >= 4, `${role} visible pen strokes: ${samples.handChanges}`);
+    assert.equal(samples.footChanges, 0, `${role} feet stay planted`);
+    assert.equal(samples.alphaChanges, 0, `${role} keeps the original silhouette`);
+    t.diagnostic(`${role} native-size writing pixels per interval: ${samples.handChanges.join(', ')}`);
+  }
+  const stage = page.locator(readyStage);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  const reduced = await stage.evaluate(canvas => canvas.toDataURL());
+  await delay(350);
+  assert.equal(await stage.evaluate(canvas => canvas.toDataURL()), reduced, 'Reduced motion stops the active stroke');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await stage.press('Shift+F10');
+  await page.getByTestId('outfit-08').click();
+  await expectSprite(page, 'xingye', 'working', '08');
+  await delay(1000);
+  const otherOutfit = await stage.evaluate(canvas => canvas.toDataURL());
+  await delay(350);
+  assert.equal(await stage.evaluate(canvas => canvas.toDataURL()), otherOutfit, 'Other outfits settle after their entry motion');
+});
+
 // Playwright cannot select OS menu items. Capture the real menu at the popup boundary,
 // then invoke its built-in handler. The renderer, IPC, task runtime and filesystem stay live.
 async function chooseNative(app, page, id) {

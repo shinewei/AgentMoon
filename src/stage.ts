@@ -1,5 +1,5 @@
 import { type Character, type DesktopBridge, type Phase, type Pose } from './model';
-import { loadCompanionFrame, drawCompanionFrame, sampleAlpha, motionDuration, type Bounds, type CompanionFrame } from './companion-renderer';
+import { loadCompanionFrame, drawCompanionFrame, sampleAlpha, frameMotionDuration, type Bounds, type CompanionFrame } from './companion-renderer';
 
 const dissolveMs = 125;
 
@@ -122,7 +122,7 @@ export class Stage {
     this.animationTimer = undefined;
     if (document.hidden) return;
     this.paint();
-    if (this.frame && !this.motion.matches && performance.now() - this.started < motionDuration[this.frame.pose]) {
+    if (this.frame && !this.motion.matches && performance.now() - this.started < frameMotionDuration(this.frame)) {
       this.animationTimer = window.setTimeout(this.repaint, 1000 / 24);
     }
   };
