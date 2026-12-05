@@ -61,9 +61,9 @@ test('Web simulation completes both conflict decisions and surfaces a simulated 
 test('Electron panel and pet display real files, recover visibility, and follow an independent CLI agent', { timeout: 100000 }, async () => {
   const data = await mkdtemp(path.join(tmpdir(), 'agentmoon-e2e-'));
   const env = { ...process.env, AGENTMOON_DATA_DIR: data };
-  const app = await electron.launch({ args: [root], env });
+  const app = await electron.launch({ args: ['.'], cwd: root, env, timeout: 30000 });
+  app.context().setDefaultTimeout(15000);
   try {
-    await app.evaluate(async ({ BrowserWindow }) => Promise.all(BrowserWindow.getAllWindows().map(w => w.webContents.isLoading() ? new Promise(r => w.webContents.once('did-finish-load', r)) : undefined)));
     const panel = await waitWindow(app, false), pet = await waitWindow(app, true);
     await id(panel, 'character-xingye').click();
     await pet.waitForFunction(() => Object.values(localStorage).some(v => String(v).includes('xingye')));
@@ -100,7 +100,6 @@ test('Electron panel and pet display real files, recover visibility, and follow 
 
 async function waitWindow(app, compact) {
   const matches = page => page.url().startsWith('agentmoon://') && page.url().includes('desktop=1') === compact;
-  await app.evaluate(({ BrowserWindow }) => Promise.all(BrowserWindow.getAllWindows().map(w => w.webContents.isLoading() ? new Promise(r => w.webContents.once('did-finish-load',r)) : undefined)));
   for (let attempt=0; attempt<100; attempt++) {
     const page = app.windows().find(matches);
     if (page) { await id(page,'stage').waitFor(); return page; }

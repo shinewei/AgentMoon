@@ -4,11 +4,13 @@
 
 ![望舒与星野在同一轮中秋明月下相伴](docs/media/same-moon.webp)
 
-[在线试玩](https://shinewei.github.io/AgentMoon/) · [English quick start](#english-quick-start) · [制作角色](docs/characters.md) · [接入 Agent](docs/integration.md)
+[在线试玩](https://shinewei.github.io/AgentMoon/) · [Windows x64 便携包](https://github.com/shinewei/AgentMoon/releases/latest) · [测试记录](docs/testing.md) · [English quick start](#english-quick-start) · [制作角色](docs/characters.md) · [接入 Agent](docs/integration.md)
 
 ## 第一次运行
 
-桌面运行需要 **Node.js 22.12 或更高版本**、npm 和图形桌面。推荐 Node.js 24。首次安装时需要联网下载 Electron 和 npm 依赖，日常运行使用本地代码与素材。
+Windows x64 用户可以在 Releases 下载 ZIP，完整解压后双击 `AgentMoon.exe`。便携包自带运行时，当前版本未签名。
+
+从源码运行需要 **Node.js 22.12 或更高版本**、npm 和图形桌面。推荐 Node.js 24。首次安装时需要联网下载 Electron 和 npm 依赖，日常运行使用本地代码与素材。
 
 ```sh
 git clone https://github.com/shinewei/AgentMoon.git
