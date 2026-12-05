@@ -18,7 +18,7 @@ The Chinese name, *Tongyue* (同月), means “the same moon.” It comes from a
 
 Right-click the character to try the built-in image organizer. It sorts a sample inbox and pauses when two images have the same name. You decide whether to keep both or skip the incoming file. Each run keeps its sample files and results in a separate folder under `~/.agentmoon/demo-runs/`.
 
-If you use a local agent, it can send progress updates to AgentMoon. Your companion changes its animation when the agent is working, needs your attention, or finishes a task. Send `POST /v1/animations` with `{"animation":"pet"}` to play a greeting. [Integration guide and examples](docs/integration.md)
+If you use a local agent, it can send progress updates to AgentMoon. Each outfit has its own illustrations for working, waiting, success and failure. The companion keeps the corresponding pose even with reduced motion enabled. Send `POST /v1/animations` with `{"animation":"pet"}` to play a greeting. [Integration guide and examples](docs/integration.md)
 
 ## Run from source
 

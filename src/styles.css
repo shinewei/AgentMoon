@@ -61,19 +61,6 @@ canvas:focus-visible {
   user-select: none;
   -webkit-user-select: none;
 }
-#stage[data-pose='idle']:not([data-outfit]) {
-  animation: breathe 3.6s ease-in-out infinite;
-}
-@keyframes breathe {
-  50% {
-    transform: translateY(-1px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #stage {
-    animation: none !important;
-  }
-}
 #pet-status {
   position: absolute;
   top: -1px;

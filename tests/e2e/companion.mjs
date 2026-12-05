@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,11 +25,15 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await server?.close(); });
 
+function posePath(character, outfit, pose) {
+  return `/characters/skins/${outfit}/${character}${pose === 'idle' ? '' : `/${pose}`}.webp`;
+}
+
 async function expectSprite(page, character, pose, outfit = '01') {
   const canvas = page.locator(`${readyStage}[data-character="${character}"][data-pose="${pose}"][data-outfit="${outfit}"]`);
   await canvas.waitFor({ timeout: 10000 });
   if (new URL(page.url()).protocol === 'http:') {
-    const image = `/characters/skins/${outfit}/${character}.webp`;
+    const image = posePath(character, outfit, pose);
     const loaded = await page.evaluate(image => performance.getEntriesByType('resource')
       .some(entry => new URL(entry.name).pathname.endsWith(image)), image);
     assert.ok(loaded, `Expected the browser to load ${image}`);
@@ -126,7 +130,11 @@ test('Browser menu previews each task pose and can be operated from the keyboard
     await page.locator('#stage').press('Shift+F10');
     await page.locator(`#pet-menu [data-state="${state}"]`).click();
     await expectSprite(page, 'wangshu', state);
-    assert.equal(await page.locator('#stage').getAttribute('data-phase'), state);
+    const stage = page.locator('#stage');
+    assert.equal(await stage.getAttribute('data-phase'), state);
+    const before = await stage.evaluate(canvas => canvas.toDataURL());
+    await delay(140);
+    assert.equal(await stage.evaluate(canvas => canvas.toDataURL()), before, `Reduced motion keeps ${state} still`);
   }
 });
 
@@ -203,30 +211,147 @@ async function launchPet(env) {
   }
 }
 
-async function exerciseWardrobe(app, pet) {
-  const paintings = new Set();
-  for (const role of ['wangshu', 'xingye']) {
-    if (role === 'xingye') await chooseNative(app, pet, 'character-xingye');
-    await expectSprite(pet, role, 'idle', '01');
-    for (const id of outfits) {
-      await chooseNative(app, pet, `outfit-${id}`);
-      await expectSprite(pet, role, 'idle', id);
-      const hash = createHash('sha256').update(await expectTransparentPet(pet)).digest('hex');
-      assert.ok(!paintings.has(hash), `${role} ${id} should have distinct painted pixels`);
-      paintings.add(hash);
+// Observe the position, crop and transform chosen by the app. Replaying just the
+// requested sprite into a blank canvas catches extra particles, glyphs and overlays
+// without depending on the renderer’s sizing or animation implementation.
+async function observeSpriteDraws(page) {
+  await page.locator(readyStage).evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    const drawImage = ctx.drawImage;
+    ctx.drawImage = function (source, ...args) {
+      if (source instanceof HTMLImageElement && new URL(source.src).pathname.includes('/characters/skins/')) {
+        canvas.lastSpriteDraw = { source, args, matrix: this.getTransform(), quality: this.imageSmoothingQuality };
+      }
+      return drawImage.call(this, source, ...args);
+    };
+  });
+}
+
+async function inspectPainting(page, role, outfit, pose, capture = false) {
+  await expectSprite(page, role, pose, outfit);
+  const expected = posePath(role, outfit, pose);
+  const result = await page.locator(readyStage).evaluate((canvas, capture) => {
+    const draw = canvas.lastSpriteDraw;
+    if (!draw) throw new Error('Stage did not draw a wardrobe sprite');
+    const ref = document.createElement('canvas');
+    ref.width = canvas.width;
+    ref.height = canvas.height;
+    const ctx = ref.getContext('2d');
+    ctx.setTransform(draw.matrix);
+    ctx.imageSmoothingQuality = draw.quality;
+    ctx.drawImage(draw.source, ...draw.args);
+    const actual = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const expected = ctx.getImageData(0, 0, ref.width, ref.height).data;
+    let missing = 0, outside = 0, left = ref.width, right = -1, top = ref.height, bottom = -1;
+    function hasNearbyAlpha(pixels, x, y) {
+      for (let row = Math.max(0, y - 1); row <= Math.min(ref.height - 1, y + 1); row++) {
+        for (let col = Math.max(0, x - 1); col <= Math.min(ref.width - 1, x + 1); col++) {
+          if (pixels[4 * (row * ref.width + col) + 3] >= 4) return true;
+        }
+      }
+      return false;
     }
-    await chooseNative(app, pet, role === 'wangshu' ? 'outfit-06' : 'outfit-08');
-    await expectSprite(pet, role, 'idle', role === 'wangshu' ? '06' : '08');
+    for (let i = 0; i < actual.length; i += 4) {
+      const alpha = actual[i + 3], other = expected[i + 3];
+      const x = (i / 4) % ref.width, y = Math.floor(i / 4 / ref.width);
+      // GPU and software resampling can differ by one antialiased edge pixel.
+      if (alpha >= 32 && other < 4 && !hasNearbyAlpha(expected, x, y)) outside++;
+      if (other >= 32 && alpha < 4 && !hasNearbyAlpha(actual, x, y)) missing++;
+      if (alpha < 128) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    if (right <= left || bottom <= top) throw new Error('Empty stage silhouette');
+    // Normalize translation and uniform scale so a bob, zoom or recolor alone cannot pass.
+    const size = 64, width = right - left + 1, height = bottom - top + 1;
+    const scale = size / Math.max(width, height);
+    ref.width = ref.height = size;
+    ctx.drawImage(canvas, left, top, width, height, (size - width * scale) / 2, size - height * scale, width * scale, height * scale);
+    const mask = ctx.getImageData(0, 0, size, size).data;
+    const bits = new Uint8Array(size * size / 8);
+    for (let i = 0; i < size * size; i++) if (mask[4 * i + 3] >= 128) bits[i >> 3] |= 1 << (i & 7);
+    return { source: new URL(draw.source.src).pathname, missing, outside,
+      mask: btoa(String.fromCharCode(...bits)), png: capture ? canvas.toDataURL() : null };
+  }, capture);
+  assert.ok(result.source.endsWith(expected), `${expected} should be painted, got ${result.source}`);
+  // Allow a few rasterization rounding differences between software and GPU canvases.
+  assert.ok(result.outside <= 2 && result.missing <= 2, `${expected}: ${result.outside} stray and ${result.missing} missing pixels`);
+  return result;
+}
+
+function silhouetteDifference(first, second) {
+  let changed = 0, union = 0;
+  for (let i = 0; i < first.length; i++) {
+    for (let bit = 1; bit < 256; bit <<= 1) {
+      if ((first[i] | second[i]) & bit) union++;
+      if ((first[i] ^ second[i]) & bit) changed++;
+    }
   }
+  return changed / union;
+}
+
+async function exerciseWardrobe(app, pet, env) {
+  const samples = process.env.AGENTMOON_POSE_SAMPLES;
+  if (samples) await mkdir(samples, { recursive: true });
+  const paintings = new Set(), silhouettes = new Map();
+  async function record(role, id, pose) {
+    const result = await inspectPainting(pet, role, id, pose, Boolean(samples && id === '01'));
+    if (result.png) await writeFile(path.join(samples, `${role}-${pose}.png`), Buffer.from(result.png.split(',')[1], 'base64'));
+    const key = `${role}-${id}`;
+    const previous = silhouettes.get(key) ?? new Map();
+    const mask = Buffer.from(result.mask, 'base64');
+    for (const [earlier, other] of previous) {
+      const difference = silhouetteDifference(mask, other);
+      assert.ok(difference >= 0.08, `${key}: ${pose} and ${earlier} differ on only ${(difference * 100).toFixed(2)}% of the silhouette`);
+    }
+    previous.set(pose, mask);
+    silhouettes.set(key, previous);
+  }
+  await observeSpriteDraws(pet);
+  let task = randomUUID();
+  const event = phase => exec(process.execPath, [path.join(root, 'scripts/agentmoon.mjs'), 'event', task, phase, `Pose ${phase}`], { env });
+  for (const phase of ['idle', 'working', 'waiting', 'completed', 'failed']) {
+    if (phase === 'failed') {
+      task = randomUUID();
+      await event('working');
+    }
+    if (phase !== 'idle') await event(phase);
+    for (const role of ['wangshu', 'xingye']) {
+      await chooseNative(app, pet, `character-${role}`);
+      if (phase === 'idle') await expectSprite(pet, role, phase, '01');
+      for (const id of outfits) {
+        await chooseNative(app, pet, `outfit-${id}`);
+        await record(role, id, phase);
+        if (phase === 'idle') {
+          const hash = createHash('sha256').update(await expectTransparentPet(pet)).digest('hex');
+          assert.ok(!paintings.has(hash), `${role} ${id} should have distinct painted pixels`);
+          paintings.add(hash);
+          await clickCharacter(pet);
+          await record(role, id, 'pet');
+        }
+      }
+      const remembered = role === 'wangshu' ? '06' : '08';
+      await chooseNative(app, pet, `outfit-${remembered}`);
+      await expectSprite(pet, role, phase, remembered);
+    }
+  }
+  assert.equal(silhouettes.size, 20);
+  for (const poses of silhouettes.values()) assert.equal(poses.size, 6);
 }
 
 async function expectMotion(page) {
   const stage = page.locator(readyStage);
   const first = await stage.evaluate(canvas => canvas.toDataURL());
-  await page.waitForFunction(first => document.querySelector('#stage').toDataURL() !== first, first, { timeout: 4000 });
+  const pose = await stage.getAttribute('data-pose');
+  await page.waitForFunction(({ first, pose }) => {
+    const canvas = document.querySelector('#stage');
+    return canvas.dataset.pose === pose && canvas.toDataURL() !== first;
+  }, { first, pose }, { timeout: 4000 });
 }
 
-test('Native wardrobe paints 20 skins, persists each role after restart, and follows task and animation events', { timeout: 180000 }, async () => {
+test('Native wardrobe paints 120 distinct poses, persists each role after restart, and follows task and animation events', { timeout: 300000 }, async () => {
   const temporary = await realpath(tmpdir());
   const data = await mkdtemp(path.join(temporary, 'agentmoon-e2e-'));
   const env = { ...process.env, AGENTMOON_DATA_DIR: data };
@@ -246,7 +371,7 @@ test('Native wardrobe paints 20 skins, persists each role after restart, and fol
     });
     assert.deepEqual(cornerAlpha, [0, 0], 'The composited window retains transparent corners');
     assert.equal(await pet.locator('#windows-download, #pet-menu, #menu-hint').count(), 0);
-    await exerciseWardrobe(app, pet);
+    await exerciseWardrobe(app, pet, env);
     await app.close();
     app = undefined;
     await assert.rejects(stat(path.join(data, 'connection.json')), { code: 'ENOENT' });
@@ -254,7 +379,9 @@ test('Native wardrobe paints 20 skins, persists each role after restart, and fol
     pet = await app.firstWindow();
     await pet.emulateMedia({ reducedMotion: 'no-preference' });
     await expectSprite(pet, 'xingye', 'idle', '08');
+    await observeSpriteDraws(pet);
     await expectMotion(pet);
+    await inspectPainting(pet, 'xingye', '08', 'idle');
     await chooseNative(app, pet, 'character-wangshu');
     await expectSprite(pet, 'wangshu', 'idle', '06');
     await chooseNative(app, pet, 'character-xingye');
@@ -271,12 +398,13 @@ test('Native wardrobe paints 20 skins, persists each role after restart, and fol
     const task = randomUUID();
     for (const state of ['working', 'waiting', 'working', 'failed']) {
       await exec(process.execPath, [path.join(root, 'scripts/agentmoon.mjs'), 'event', task, state, `External ${state}`], { cwd: temporary, env });
-      await expectSprite(pet, 'xingye', state, '08');
+      await inspectPainting(pet, 'xingye', '08', state);
       if (state === 'waiting') {
         await exec(process.execPath, [path.join(root, 'scripts/agentmoon.mjs'), 'animate', 'pet'], { cwd: temporary, env });
         await expectSprite(pet, 'xingye', 'pet', '08');
         assert.equal(await pet.locator('#stage').getAttribute('data-phase'), 'waiting');
         await expectMotion(pet);
+        await inspectPainting(pet, 'xingye', '08', 'pet');
         await expectSprite(pet, 'xingye', 'waiting', '08');
       }
       const snapshot = await pet.evaluate(() => window.agentmoon.getState());
